@@ -48,10 +48,15 @@ export function validarDatos(d) {
   if (!['si', 'no', 'nose'].includes(perfil.ciclosEnRango)) throw malo();
   if (typeof perfil.excluido !== 'boolean') throw malo();
   for (const f of inicios) if (!fechaReal(f)) throw malo();
+  if (perfil.revisado !== undefined && !fechaReal(perfil.revisado)) throw malo();
   return {
     v: 1,
     inicios: [...new Set(inicios)].sort(),
-    perfil: { ciclosEnRango: perfil.ciclosEnRango, excluido: perfil.excluido },
+    perfil: {
+      ciclosEnRango: perfil.ciclosEnRango,
+      excluido: perfil.excluido,
+      ...(perfil.revisado !== undefined && { revisado: perfil.revisado }),
+    },
   };
 }
 

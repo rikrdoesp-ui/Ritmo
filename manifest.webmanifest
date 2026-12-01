@@ -1,17 +1,32 @@
 {
   "name": "Ritmo",
   "short_name": "Ritmo",
-  "description": "Días de riesgo bajo y alto de embarazo con el Método de Días Fijos. Sin cuenta y sin conexión.",
+  "description": "Días de riesgo alto y bajo de embarazo según tu ciclo. Sin cuenta y sin conexión.",
   "lang": "es",
   "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#fbf8f5",
-  "theme_color": "#7a1f4f",
+  "background_color": "#f1f0f6",
+  "theme_color": "#3a3896",
   "icons": [
-    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
   ]
 }

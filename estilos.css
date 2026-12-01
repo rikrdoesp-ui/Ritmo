@@ -1,23 +1,29 @@
+/* Identidad: un collar de cuentas en añil. Cada día del ciclo es una cuenta; las formas redondas
+   (cuentas, tipografía redondeada) vienen de ahí. Los colores de estado (alto, bajo, retraso) no son
+   de la marca: son señales, y se mantienen iguales en toda la app. Contrastes medidos (AA). */
 :root {
   color-scheme: light dark;
-  --bg: #fbf8f5; --surface: #ffffff; --text: #1f1a1d; --muted: #5b5156; --line: #cfc5c9;
-  --primary: #7a1f4f; --on-primary: #ffffff; --focus: #0b57d0;
+  --bg: #f1f0f6; --surface: #ffffff; --text: #1c1b33; --muted: #55536e; --line: #c9c8d9;
+  --primary: #3a3896; --on-primary: #ffffff; --focus: #c2410c;
   --alto-bg: #fbe3e1; --alto-tx: #6e1010; --alto-bd: #b3261e;
   --bajo-bg: #e1f3e6; --bajo-tx: #124d27; --bajo-bd: #2e7d4a;
   --ret-bg: #fff0cc; --ret-tx: #5c3b00; --ret-bd: #a86a00;
-  --neu-bg: #ebe8ee; --neu-tx: #2c2830; --neu-bd: #6d6573;
-  --ini-bg: #e6e0f5; --ini-tx: #2d1f5c; --ini-bd: #5b3fb3;
+  --neu-bg: #e7e6f0; --neu-tx: #2a2940; --neu-bd: #6b6987;
+  --ini-bg: #f7e2eb; --ini-tx: #6b1238; --ini-bd: #a3245a;
   --danger: #a31515;
+  --display: ui-rounded, "SF Pro Rounded", "Segoe UI Variable Display", system-ui, sans-serif;
+  accent-color: var(--primary);
+  scrollbar-color: var(--muted) var(--bg);
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #151215; --surface: #201b20; --text: #f3edf0; --muted: #c4b9bf; --line: #4a4048;
-    --primary: #f0a7cc; --on-primary: #2a0f1e; --focus: #8ab4f8;
+    --bg: #14142a; --surface: #1e1e38; --text: #eeedf7; --muted: #b9b7d3; --line: #3e3d60;
+    --primary: #b9b6ff; --on-primary: #1a1850; --focus: #ffb067;
     --alto-bg: #4a1a1a; --alto-tx: #ffd9d5; --alto-bd: #ff8a80;
     --bajo-bg: #17391f; --bajo-tx: #cdeed6; --bajo-bd: #7fd29a;
     --ret-bg: #4a3500; --ret-tx: #ffe7a8; --ret-bd: #ffc247;
-    --neu-bg: #2c262e; --neu-tx: #e8e1e6; --neu-bd: #a79ca3;
-    --ini-bg: #33295a; --ini-tx: #e4dcff; --ini-bd: #b9a7ff;
+    --neu-bg: #2a2946; --neu-tx: #e6e5f2; --neu-bd: #a3a1c2;
+    --ini-bg: #45172e; --ini-tx: #ffd8e7; --ini-bd: #f08db8;
     --danger: #ff9b94;
   }
 }
@@ -27,10 +33,16 @@ html { -webkit-text-size-adjust: 100%; scroll-padding-bottom: calc(5rem + env(sa
 body {
   margin: 0; background: var(--bg); color: var(--text);
   font: 1rem/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-variant-numeric: tabular-nums;
   padding-bottom: calc(5rem + env(safe-area-inset-bottom));
 }
+::selection { background: var(--primary); color: var(--on-primary); }
+h1, h2 { font-family: var(--display); text-wrap: balance; }
+p, li { text-wrap: pretty; }
 .cab { padding: .75rem 1rem; padding-top: calc(.75rem + env(safe-area-inset-top)); border-bottom: 1px solid var(--line); background: var(--surface); }
-.marca { font-weight: 700; font-size: 1.25rem; color: var(--primary); letter-spacing: .02em; }
+/* La marca: el logotipo "ritmo" (punto de la i = cuenta del día 1, la o = collar). */
+.marca { display: block; height: 2.75rem; width: auto; color: var(--primary); }
+.marca-punto { fill: var(--ini-bd); }
 main, .barra-msg { max-width: 38rem; margin: 0 auto; padding: 0 1rem; }
 main { padding-top: 1rem; padding-bottom: 1rem; }
 .barra-msg { display: block; margin-top: .75rem; padding: .75rem 1rem; border: 2px solid var(--ini-bd); background: var(--ini-bg); color: var(--ini-tx); border-radius: .75rem; width: calc(100% - 2rem); }
@@ -51,7 +63,7 @@ p { margin: .5rem 0; }
 .error:empty { padding: 0; margin: 0; border: 0; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-.saltar:focus { position: fixed; top: .5rem; left: .5rem; z-index: 10; width: auto; height: auto; clip: auto; overflow: visible; padding: .75rem 1rem; background: var(--surface); color: var(--text); border: 2px solid var(--focus); border-radius: .5rem; }
+.saltar:focus { position: fixed; top: .5rem; left: .5rem; z-index: 10; width: auto; height: auto; clip: auto; overflow: visible; padding: .75rem 1rem; background: var(--surface); color: var(--text); border: 2px solid var(--focus); border-radius: .75rem; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 
 .btn {
@@ -63,7 +75,7 @@ p { margin: .5rem 0; }
 .btn.primario { background: var(--primary); color: var(--on-primary); }
 .btn.peligro { border-color: var(--danger); color: var(--danger); }
 .btn.enlace { border-color: transparent; text-decoration: underline; padding-inline: .25rem; }
-.btn.icono { font-size: 1.5rem; padding: 0 .75rem; }
+.btn.icono { font-size: 2rem; line-height: 1; padding: 0 .75rem .2rem; }
 .btn:disabled { opacity: .55; cursor: not-allowed; }
 .acciones { display: flex; flex-direction: column; gap: .75rem; margin: 1rem 0; }
 .acciones.fila { flex-direction: row; justify-content: flex-end; flex-wrap: wrap; }
@@ -73,28 +85,50 @@ form > .btn, #p-bienvenida > .btn { width: 100%; }
 label { display: block; font-weight: 600; margin-bottom: .25rem; }
 input[type=password], input[type=date], input[type=text], input[type=file] {
   width: 100%; min-height: 48px; padding: .5rem .75rem; font: inherit;
-  color: var(--text); background: var(--surface); border: 2px solid var(--muted); border-radius: .5rem;
+  color: var(--text); background: var(--surface); border: 2px solid var(--muted); border-radius: .75rem;
 }
 input[type=file] { padding: .6rem .5rem; }
+input[type=file]::file-selector-button {
+  font: inherit; font-weight: 600; margin-inline-end: .75rem; padding: .35rem .9rem; cursor: pointer;
+  border: 2px solid var(--primary); border-radius: .75rem; background: transparent; color: var(--primary);
+}
+input[aria-invalid=true] { border-color: var(--danger); }
 fieldset.grupo { border: 1px solid var(--line); border-radius: .75rem; margin: 1rem 0; padding: .75rem 1rem; }
 legend { font-weight: 700; padding: 0 .25rem; }
 label.opcion { display: flex; align-items: center; gap: .75rem; min-height: 48px; font-weight: 400; margin: 0; cursor: pointer; }
 input[type=radio], input[type=checkbox] { width: 1.5rem; height: 1.5rem; accent-color: var(--primary); flex: none; }
 
-.tarjeta { text-align: center; padding: 1.5rem 1rem; border: 3px solid var(--neu-bd); border-radius: 1.25rem; background: var(--neu-bg); color: var(--neu-tx); margin: .5rem 0 1rem; }
+.tarjeta { text-align: center; padding: 1.25rem 1rem 1.5rem; border: 3px solid var(--neu-bd); border-radius: 1.5rem; background: var(--neu-bg); color: var(--neu-tx); margin: .5rem 0 1rem; }
 .tarjeta h2 { font-size: 1.7rem; margin: .25rem 0; }
-.tarjeta .glifo { font-size: 2rem; margin: 0; line-height: 1; }
-.tarjeta .dia-ciclo { font-weight: 600; margin: 0 0 .5rem; }
+
+/* El collar: 32 cuentas, una por día. Las fértiles (8 a 19) son más grandes; la de hoy, la mayor.
+   Las cuentas ya pasadas van rellenas y las que faltan, huecas. */
+.collar { display: block; width: min(15rem, 70vw); margin: 0 auto .25rem; overflow: visible; }
+.cuenta { stroke-width: 2; fill: var(--surface); stroke: var(--neu-bd); }
+.cuenta.regla { stroke: var(--ini-bd); }
+.cuenta.alto { stroke: var(--alto-bd); }
+.cuenta.bajo { stroke: var(--bajo-bd); }
+.cuenta.pasada, .cuenta.hoy { fill: currentColor; }
+.cuenta.regla.pasada, .cuenta.regla.hoy { fill: var(--ini-bd); }
+.cuenta.alto.pasada, .cuenta.alto.hoy { fill: var(--alto-bd); }
+.cuenta.bajo.pasada, .cuenta.bajo.hoy { fill: var(--bajo-bd); }
+.cuenta.apagada.pasada, .cuenta.apagada.hoy { fill: var(--neu-bd); }
+.cuenta.hoy { stroke: var(--text); stroke-width: 3; }
+.collar-n { font-family: var(--display); font-size: 56px; font-weight: 700; fill: currentColor; text-anchor: middle; }
+.collar-dia { font-size: 15px; font-weight: 600; fill: currentColor; text-anchor: middle; }
 .tarjeta.estado-alto, .lista-dias li.estado-alto { background: var(--alto-bg); color: var(--alto-tx); border-color: var(--alto-bd); }
 .tarjeta.estado-bajo, .lista-dias li.estado-bajo { background: var(--bajo-bg); color: var(--bajo-tx); border-color: var(--bajo-bd); }
 .tarjeta.estado-retraso, .lista-dias li.estado-retraso { background: var(--ret-bg); color: var(--ret-tx); border-color: var(--ret-bd); }
-.tarjeta.estado-alto { border-style: solid; }
-.tarjeta.estado-bajo { border-style: dashed; }
-.tarjeta.estado-retraso { border-style: double; border-width: 6px; }
+/* El detalle largo (retraso, motivos) se lee mejor en una columna estrecha. */
+.tarjeta p { max-width: 32ch; margin-inline: auto; }
 
 .lista-dias, .lista-inicios, .leyenda { list-style: none; margin: 0; padding: 0; }
-.lista-dias li { display: flex; align-items: center; gap: .75rem; min-height: 48px; padding: .4rem .75rem; margin: .4rem 0; border-radius: .6rem; border-left: 8px solid var(--neu-bd); background: var(--neu-bg); color: var(--neu-tx); }
-.lista-dias .glifo-s { width: 1.25rem; text-align: center; }
+.lista-dias li { display: flex; align-items: center; gap: .75rem; min-height: 48px; padding: .4rem .9rem; margin: .4rem 0; border-radius: .75rem; background: var(--neu-bg); color: var(--neu-tx); }
+/* Cada día lleva su cuenta, la misma del collar: alto grande y rellena, bajo chica, retraso anillo. */
+.lista-dias .glifo-s { flex: none; width: .7rem; height: .7rem; border-radius: 50%; border: 2px solid var(--neu-bd); }
+.lista-dias li.estado-alto .glifo-s { width: .95rem; height: .95rem; background: var(--alto-bd); border-color: var(--alto-bd); }
+.lista-dias li.estado-bajo .glifo-s { background: var(--bajo-bd); border-color: var(--bajo-bd); }
+.lista-dias li.estado-retraso .glifo-s { width: .95rem; height: .95rem; border-width: 3px; border-color: var(--ret-bd); }
 .lista-dias .dia-nombre { flex: 1; }
 .lista-dias .dia-estado { font-weight: 700; }
 
@@ -113,19 +147,23 @@ input[type=radio], input[type=checkbox] { width: 1.5rem; height: 1.5rem; accent-
 .cal td.hoy { outline: 3px solid var(--text); outline-offset: -3px; }
 .leyenda { display: flex; flex-wrap: wrap; gap: .5rem 1rem; }
 .leyenda li { display: flex; align-items: center; gap: .4rem; font-size: .9rem; }
-.muestra { display: inline-block; min-width: 3.5rem; text-align: center; padding: .1rem .4rem; border-radius: .4rem; font-size: .8rem; font-weight: 700; border: 1px solid var(--line); }
+.muestra { display: inline-block; min-width: 3.5rem; text-align: center; padding: .1rem .4rem; border-radius: .5rem; font-size: .8rem; font-weight: 700; border: 1px solid var(--line); }
 .lista-inicios li { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .5rem 0; border-bottom: 1px solid var(--line); }
 .ini-texto { display: flex; flex-direction: column; }
 .ini-ciclo { color: var(--muted); font-size: .9rem; }
 
-.nav { position: fixed; left: 0; right: 0; bottom: 0; display: flex; background: var(--surface); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
+/* En pantallas anchas las pestañas quedan alineadas con la columna de contenido (38rem). */
+.nav { position: fixed; left: 0; right: 0; bottom: 0; display: flex; background: var(--surface); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); padding-inline: max(0px, calc((100% - 38rem) / 2)); }
 .nav button { flex: 1; min-height: 56px; font: inherit; font-weight: 600; background: transparent; color: var(--muted); border: 0; border-top: 4px solid transparent; cursor: pointer; }
 .nav button[aria-current=page] { color: var(--primary); border-top-color: var(--primary); }
 .nav button:focus-visible { outline-offset: -4px; }
 
-dialog { width: min(92vw, 28rem); border: 2px solid var(--line); border-radius: 1rem; padding: 1.25rem; background: var(--surface); color: var(--text); }
-dialog::backdrop { background: rgb(0 0 0 / .6); }
-dialog h2 { margin-top: 0; }
+dialog { width: min(92vw, 28rem); border: 2px solid var(--line); border-radius: 1.5rem; padding: 1.25rem; background: var(--surface); color: var(--text); }
+/* Sin esto, deslizar sobre el fondo o dentro del diálogo mueve la página de atrás. */
+dialog:modal { overscroll-behavior: contain; }
+dialog::backdrop { background: rgb(20 20 42 / .65); overflow: hidden; overscroll-behavior: contain; }
+dialog h1 { font-size: 1.3rem; margin-top: 0; }
+dialog h1:focus { outline: none; }
 
 @media (min-width: 40rem) {
   .acciones:not(.fila) { flex-direction: row; }
@@ -136,3 +174,4 @@ dialog h2 { margin-top: 0; }
   *, ::before, ::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
 .tarjeta #t-motivo:empty { display: none; }
+.nota-ventana { font-size: .9rem; margin: .5rem auto 0; }

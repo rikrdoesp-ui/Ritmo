@@ -1,6 +1,7 @@
 // Interfaz de Ritmo. La lógica del método vive en ciclo.js y el cifrado en almacen.js.
 import * as ciclo from './ciclo.js';
 import * as almacen from './almacen.js';
+import { collar } from './collar.js';
 
 // Anti-clickjacking: GitHub Pages no permite la cabecera, así que en un marco no se muestra ni arranca.
 const enMarco = window.top !== window.self;
@@ -136,10 +137,9 @@ const TEXTO_ESTADO = {
 };
 const CORTO = { alto: 'Riesgo alto', bajo: 'Riesgo bajo', retraso: 'Retraso', 'sin-datos': 'Faltan datos', 'no-aplica': 'No aplica' };
 const AVISO_CICLO = 'Uno de tus ciclos del último año duró fuera de 26 a 32 días. El método sigue aplicando, pero si pasa otra vez dejará de aplicar.';
-const GLIFO ={ alto: '▲', bajo: '●', retraso: '!', 'sin-datos': '?', 'no-aplica': '✕' };
 const MOTIVO = {
   'sin-inicios': 'Anota el primer día de tu última regla para empezar.',
-  'faltan-ciclos': 'Faltan datos: se necesitan 2 ciclos completos seguidos de 26 a 32 días (3 inicios de regla).',
+  'faltan-ciclos': 'Se necesitan 2 ciclos completos seguidos de 26 a 32 días (3 inicios de regla).',
   'perfil-no': 'Dijiste que tus ciclos no duran siempre entre 26 y 32 días. Usa otro método y consulta a un profesional de salud.',
   excluido: 'Con parto reciente, lactancia o un anticonceptivo hormonal dejado hace poco, los ciclos cambian. Usa otro método y consulta a un profesional de salud.',
   'fuera-de-rango': 'En el último año tuviste más de un ciclo fuera de 26 a 32 días. Usa otro método y consulta a un profesional de salud.',
@@ -151,15 +151,21 @@ function renderHoy() {
   const est = ciclo.estadoDia(datos, hoy, hoy);
   $('hoy-fecha').textContent = mayus(fmtLarga(hoy));
   $('tarjeta').className = 'tarjeta estado-' + est.tipo;
-  $('t-glifo').textContent = GLIFO[est.tipo];
+  // En retraso el collar va en neutro: lo importante es el aviso, no la ventana de un ciclo ya pasado.
+  const v = ciclo.ventana(datos, hoy);
+  $('t-collar').replaceChildren(collar(est.diaCiclo, est.tipo === 'alto' || est.tipo === 'bajo', v));
   $('t-estado').textContent = TEXTO_ESTADO[est.tipo];
   $('t-dia').textContent = est.diaCiclo ? `Día ${est.diaCiclo} del ciclo` : '';
-  $('t-detalle').textContent = est.tipo === 'alto' ? 'Los días 8 a 19 del ciclo tienen riesgo alto.'
-    : est.tipo === 'bajo' ? 'Fuera de los días 8 a 19 del ciclo.'
+  $('t-detalle').textContent = est.tipo === 'alto' ? `Los días ${v.ini} a ${v.fin} del ciclo tienen riesgo alto.`
+    : est.tipo === 'bajo' ? `Fuera de los días ${v.ini} a ${v.fin} del ciclo.`
     : est.tipo === 'retraso' ? 'Pasaron más de 32 días desde tu última regla. Considera una prueba de embarazo.'
     : MOTIVO[ev.motivo] || '';
   // El retraso se muestra aunque el método no aplique: se explica el motivo debajo.
-  $('t-motivo').textContent = est.tipo === 'retraso' && !ev.aplica ? 'El método no aplica ahora. ' + (MOTIVO[ev.motivo] || '') : '';
+  const enDiasFijos = est.diaCiclo >= ciclo.DIAS_FIJOS_INI && est.diaCiclo <= ciclo.DIAS_FIJOS_FIN;
+  $('t-motivo').textContent = est.tipo === 'retraso' && !ev.aplica ? 'El método no aplica ahora. ' + (MOTIVO[ev.motivo] || '')
+    : est.tipo === 'bajo' && enDiasFijos ? 'Este día puede ser fértil según el Método de Días Fijos.' : '';
+  $('t-ventana').textContent = v.personal ? `Calculada con tus últimos ${v.ciclos} ciclos (${v.corto === v.largo ? `de ${v.corto}` : `de ${v.corto} a ${v.largo}`} días).`
+    : `Ventana general. Con 6 ciclos anotados se ajusta a los tuyos (llevas ${v.ciclos}).`;
   const av = $('hoy-aviso');
   av.hidden = ev.aviso !== 'un-ciclo-fuera';
   av.textContent = av.hidden ? '' : AVISO_CICLO;
@@ -167,7 +173,8 @@ function renderHoy() {
   ul.replaceChildren();
   for (const d of ciclo.proximos(datos, hoy, 8).slice(1)) {
     const li = el('li', 'estado-' + d.tipo);
-    li.append(el('span', 'glifo-s', GLIFO[d.tipo]), el('span', 'dia-nombre', fmtCorta(d.fecha)), el('span', 'dia-estado', CORTO[d.tipo]));
+    // La cuenta (.glifo-s) se dibuja con CSS, igual que en el collar; el estado va en texto.
+    li.append(el('span', 'glifo-s'), el('span', 'dia-nombre', fmtCorta(d.fecha)), el('span', 'dia-estado', CORTO[d.tipo]));
     li.firstChild.setAttribute('aria-hidden', 'true');
     ul.append(li);
   }
@@ -243,8 +250,8 @@ function renderTodo() {
 }
 
 function limpiarPantallas() {
-  for (const id of ['proximos', 'cal-cuerpo', 'lista-inicios', 'q-perfil', 'aj-perfil']) $(id).replaceChildren();
-  for (const id of ['hoy-fecha', 't-estado', 't-dia', 't-detalle', 't-motivo', 't-glifo', 'hoy-aviso', 'mes-titulo', 'cal-caption', 'q-error', 'aj-error', 'dia-error', 'imp-error', 'exp-error', 'conf-error']) $(id).textContent = '';
+  for (const id of ['proximos', 'cal-cuerpo', 'lista-inicios', 'q-perfil', 'aj-perfil', 't-collar']) $(id).replaceChildren();
+  for (const id of ['hoy-fecha', 't-estado', 't-dia', 't-detalle', 't-ventana', 't-motivo','hoy-aviso', 'mes-titulo', 'cal-caption', 'q-error', 'aj-error', 'dia-error', 'imp-error', 'exp-error', 'conf-error']) $(id).textContent = '';
   limpiarInvalidos();
   $('tarjeta').className = 'tarjeta';
   $('hoy-aviso').hidden = true;
@@ -253,17 +260,6 @@ function limpiarPantallas() {
 }
 
 // ---- Acciones ----
-const fueraDeRango = (d) => d < ciclo.MIN_CICLO || d > ciclo.MAX_CICLO;
-
-// Duraciones de los ciclos que el inicio `iso` cierra (el anterior) o parte (el siguiente, si se insertó en medio).
-function ciclosQueToca(inicios, iso) {
-  const i = inicios.indexOf(iso);
-  const d = [];
-  if (i > 0) d.push(ciclo.diasEntre(inicios[i - 1], iso));
-  if (i < inicios.length - 1) d.push(ciclo.diasEntre(iso, inicios[i + 1]));
-  return d;
-}
-
 // Devuelve { error } o { pregunta: null | { falto } }; quien llama abre la pregunta cuando su diálogo ya cerró.
 async function registrarInicio(iso) {
   const { datos, hoy } = state;
@@ -273,30 +269,36 @@ async function registrarInicio(iso) {
   const inicios = [...datos.inicios, iso].sort();
   if (!(await persistir({ ...datos, inicios }))) return { error: 'No se pudo guardar. Intenta de nuevo.' };
   renderTodo();
-  const duraciones = ciclosQueToca(inicios, iso);
-  const falto = duraciones.some((d) => d > ciclo.MAX_CICLO);
-  const preguntar = !state.datos.perfil.excluido && duraciones.some(fueraDeRango);
+  const pregunta = ciclo.preguntaPendiente(state.datos, hoy, iso);
   let texto = `Anotado: la regla empezó el ${fmtLarga(iso)}.`;
-  if (falto && !preguntar) texto += ' ¿Te faltó anotar una regla? Si es así, agrégala en el calendario.';
+  if (!pregunta && ciclo.cicloFuera(state.datos, hoy, iso)?.falto) texto += ' ¿Te faltó anotar una regla? Si es así, agrégala en el calendario.';
   texto += ` Hoy: ${TEXTO_ESTADO[ciclo.estadoDia(state.datos, state.hoy, state.hoy).tipo]}.`;
   if (ciclo.evaluar(state.datos, state.hoy).aviso === 'un-ciclo-fuera') texto += ' ' + AVISO_CICLO;
   msg(texto);
-  return { pregunta: preguntar ? { falto } : null };
+  return { pregunta: pregunta && { ...pregunta, iso } };
 }
 
 // Pregunta si hubo parto, lactancia o anticonceptivo hormonal; al cerrar el foco vuelve a `origen`.
-function preguntarExcluido({ falto }, origen) {
+// Solo Sí/No (y Escape, que cuenta como No) guardan `revisado`; el cierre por bloqueo deja la pregunta pendiente.
+function preguntarExcluido({ falto, iso }, origen) {
   const d = $('dlg-excluido');
   $('exc-falto').hidden = !falto;
+  const escape = () => { d.returnValue = 'no'; };
   const fin = async () => {
     d.removeEventListener('close', fin);
-    if (d.returnValue === 'si' && state.datos && await persistir({ ...state.datos, perfil: { ...state.datos.perfil, excluido: true } })) {
-      renderTodo();
-      msg(`Respuesta guardada. Hoy: ${TEXTO_ESTADO[ciclo.estadoDia(state.datos, state.hoy, state.hoy).tipo]}.`);
+    d.removeEventListener('cancel', escape);
+    const r = d.returnValue;
+    if ((r === 'si' || r === 'no') && state.datos) {
+      const perfil = { ...state.datos.perfil, revisado: iso, ...(r === 'si' && { excluido: true }) };
+      if (await persistir({ ...state.datos, perfil }) && r === 'si') {
+        renderTodo();
+        msg(`Respuesta guardada. Hoy: ${TEXTO_ESTADO[ciclo.estadoDia(state.datos, state.hoy, state.hoy).tipo]}.`);
+      }
     }
     if (state.datos) origen.focus();
   };
   d.addEventListener('close', fin);
+  d.addEventListener('cancel', escape);
   d.returnValue = '';
   d.showModal();
   $('exc-titulo').focus();
@@ -387,6 +389,8 @@ function entrar() {
   } else {
     renderTodo();
     mostrar('hoy');
+    const pregunta = ciclo.preguntaPendiente(state.datos, state.hoy);
+    if (pregunta) preguntarExcluido({ ...pregunta, iso: ciclo.evaluar(state.datos, state.hoy).ultimoInicio }, $('btn-hoy'));
   }
 }
 
@@ -511,7 +515,7 @@ $('form-ajustes').addEventListener('submit', async (e) => {
   const perfil = leerPerfil($('aj-perfil'), 'aj');
   err.textContent = '';
   if (!perfil) { fallo(primerSinResponder($('aj-perfil'), 'aj'), err, 'Responde las dos preguntas.'); return; }
-  if (await persistir({ ...state.datos, perfil })) { renderTodo(); msg('Respuestas guardadas.'); }
+  if (await persistir({ ...state.datos, perfil: { ...perfil, revisado: state.datos.perfil.revisado } })) { renderTodo(); msg('Respuestas guardadas.'); }
 });
 
 // Casilla "Mostrar la frase": alterna el tipo de los campos de frase del diálogo.

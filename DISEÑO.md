@@ -1,12 +1,12 @@
 # Ritmo: diseño y contratos entre módulos
 
 PWA en español para saber qué días tiene una mujer riesgo bajo o alto de embarazo según el
-Método de Días Fijos. Sin cuenta, sin servidor, sin red después de instalarla. Datos cifrados
+calendario del ciclo (ventana de riesgo alto de los días 11 a 17). Sin cuenta, sin servidor, sin red después de instalarla. Datos cifrados
 con un PIN en el propio dispositivo. Proyecto de portafolio con repo público.
 
 ## Reglas del método (no cambiar sin hablar con Ricardo)
 
-- Día 1 del ciclo = primer día de sangrado. Días 8 a 19 inclusive: fértiles (riesgo alto).
+- Día 1 del ciclo = primer día de sangrado. Días 11 a 17 inclusive: riesgo alto. Decisión de Ricardo (1-dic-2026), ver más abajo.
 - El método solo aplica con ciclos de 26 a 32 días (duración = días entre dos inicios seguidos).
 - Si en los últimos 12 meses hay más de un ciclo completo fuera de 26-32, el método deja de aplicar.
   Con exactamente uno, sigue aplicando pero se avisa.
@@ -21,9 +21,22 @@ con un PIN en el propio dispositivo. Proyecto de portafolio con repo público.
   ambos dentro de 26-32.
 - Nunca se dice "seguro". Textos: "Riesgo alto: usa condón", "Riesgo bajo", "Faltan datos",
   "El método no aplica ahora", "Retraso: considera una prueba de embarazo".
-- Efectividad que se muestra al inicio: 95 de cada 100 usado al pie de la letra, 88 de cada 100 en
-  el uso típico, en un año. No protege de infecciones de transmisión sexual. No reemplaza a un
+- Decisión de Ricardo (1-dic-2026): la ventana de riesgo alto pasa de 8-19 (Método de Días Fijos) a
+  11-17; bajo en 1-10 y 18-32. Se quitó el nombre del método y la cifra de efectividad 95/88 (solo
+  vale para 8-19). Aviso obligatorio en bienvenida, Ajustes y README: es una ventana más corta que
+  la estudiada, con más riesgo de embarazo y sin efectividad medida; los días 8, 9, 10, 18 y 19
+  también pueden ser fértiles. En Hoy, un día bajo entre 8 y 19 añade "Este día puede ser fértil
+  según el Método de Días Fijos." Constantes en ciclo.js (FERTIL_*, DIAS_FIJOS_*). No protege de infecciones de transmisión sexual. No reemplaza a un
   profesional de salud.
+- Decisión de Ricardo (1-dic-2026): la ventana de riesgo alto se ajusta a los ciclos de cada usuaria
+  (método del calendario). Ciclos válidos: ciclos completos (de `ciclos()`) cuyo `fin` está en los
+  últimos 365 días, solo con inicios <= hoy. Con menos de 6: ventana fija 11-17 (`FERTIL_INI`,
+  `FERTIL_FIN`). Con 6 o más: inicio = (ciclo más corto) - 18, fin = (ciclo más largo) - 11; inicio no
+  menor que 1, fin no mayor que `MAX_CICLO` (32), y si queda inicio > fin se usa la fija. La regla de
+  rango 26-32, `evaluar`, el retraso desde 33, el perfil y la pregunta pendiente no cambian. La tarjeta
+  de Hoy dice qué ventana se usa y con cuántos ciclos. Bienvenida, Ajustes y README explican que el
+  método del calendario también tiene margen de error. Los ciclos fuera de 26-32 también cuentan
+  para el más corto y el más largo.
 - No se usa Ogino-Knaus. El sintotérmico queda para la versión 2.
 
 ## Archivos
@@ -52,15 +65,20 @@ datos = {
   inicios: ['2026-10-04', '2026-11-01'],   // inicios de regla, ordenados, sin repetidos
   perfil: {
     ciclosEnRango: 'si' | 'no' | 'nose',
-    excluido: false                         // parto/lactancia/hormonal reciente
+    excluido: false,                        // parto/lactancia/hormonal reciente
+    revisado: '2026-11-01'                  // opcional: inicio sobre el que ya se respondió la pregunta
   }
 }
 ```
 
+`perfil.revisado` existe para que la pregunta de parto/lactancia/hormonal no se pierda: si la app se
+bloquea o se cierra con el diálogo abierto, al volver a entrar se pregunta otra vez hasta que haya
+respuesta (Sí o No).
+
 ## Contrato de `ciclo.js`
 
 ```js
-export const MIN_CICLO = 26, MAX_CICLO = 32, FERTIL_INI = 8, FERTIL_FIN = 19;
+export const MIN_CICLO = 26, MAX_CICLO = 32, FERTIL_INI = 11, FERTIL_FIN = 17;
 
 export function hoyISO(fecha = new Date())          // 'YYYY-MM-DD' en hora local
 export function sumarDias(iso, n)                   // 'YYYY-MM-DD'
@@ -77,12 +95,22 @@ export function ciclos(inicios)
 //   ultimoInicio: string | null }
 export function evaluar(datos, hoy)
 
+// Ventana de riesgo alto a la fecha `hoy` (ver la decisión del 1-dic-2026):
+// { ini, fin, personal: boolean, ciclos: number, corto: number | null, largo: number | null }
+// `ciclos` = ciclos válidos contados; `corto` y `largo` solo si personal.
+export function ventana(datos, hoy)
+
 // Estado de un día concreto (hoy o futuro cercano), usando el último inicio <= fecha:
 // { fecha, tipo: 'alto' | 'bajo' | 'retraso' | 'sin-datos' | 'no-aplica', diaCiclo: number | null }
 export function estadoDia(datos, fecha, hoy)
 
 // Hoy y los n-1 días siguientes (por defecto 8: hoy + 7).
 export function proximos(datos, hoy, n = 8)
+
+// ¿Hay que preguntar por parto/lactancia/hormonal? null | { falto }. Mira los ciclos que el inicio
+// `iso` (por defecto el último <= hoy) cierra y parte; pregunta si alguno está fuera de 26-32,
+// excluido es false y perfil.revisado !== iso. falto: alguno dura más de 32 días.
+export function preguntaPendiente(datos, hoy, iso)
 ```
 
 Reglas de `estadoDia`:
@@ -90,10 +118,17 @@ Reglas de `estadoDia`:
   `'retraso'` con su diaCiclo, aplique o no el método. Sin inicios no hay retraso.
 - Si no es retraso y `evaluar` dice que no aplica: `'no-aplica'` (o `'sin-datos'` si el motivo es
   `sin-inicios` o `faltan-ciclos`), con diaCiclo null.
-- diaCiclo 1-7 y 20-32: `'bajo'`; 8-19: `'alto'`; mayor que 32: `'retraso'`.
+- diaCiclo dentro de `ventana(datos, hoy)` (`ini` a `fin`, por defecto 11-17): `'alto'`; el resto hasta 32: `'bajo'`; mayor que 32: `'retraso'`.
 - Para fechas futuras se usa el último inicio registrado (no se predice la siguiente regla).
   Con una ventana de 7 días esto nunca marca como bajo un día fértil del ciclo siguiente.
 - Un inicio con fecha futura es un error de datos: se ignora en `evaluar`.
+
+## Contrato de `collar.js`
+
+```js
+// SVG del collar de la tarjeta Hoy. ventana = { ini, fin } (ciclo.ventana); agranda las cuentas de ini a fin.
+export function collar(diaCiclo, activo, ventana)
+```
 
 ## Contrato de `almacen.js`
 
@@ -124,16 +159,16 @@ La frase no se guarda en ningún lado. `exportarBlob` e `importar` exigen sesió
 
 - PBKDF2-SHA256 con 600 000 iteraciones, sal aleatoria de 16 bytes, AES-GCM 256 con IV de 12 bytes
   nuevo en cada guardado. La llave es `CryptoKey` no extraíble.
-- PIN: solo dígitos, de 6 a 8 (con 4 dígitos un respaldo robado se descifra en minutos). La validación de formato vive en la interfaz; `cifrar` rechaza un PIN vacío.
+- PIN: solo dígitos, de 6 a 8. Protege el uso diario dentro del teléfono; la copia exportada usa una frase aparte. La validación de formato vive en la interfaz; `cifrar` rechaza un PIN vacío.
 - `validarDatos`: `v === 1`; `inicios` arreglo de fechas `YYYY-MM-DD` reales (no 2026-02-30),
-  máximo 500; `perfil.ciclosEnRango` en el conjunto permitido; `perfil.excluido` booleano.
+  máximo 500; `perfil.ciclosEnRango` en el conjunto permitido; `perfil.excluido` booleano; `perfil.revisado` opcional, fecha real si viene.
   Devuelve copia ordenada y sin repetidos. Ignora campos extra.
 - Nunca se guarda el PIN ni la llave en ningún almacenamiento.
 
 ## Interfaz (`index.html`, `app.js`, `estilos.css`)
 
 Pantallas:
-1. Bienvenida (solo la primera vez): qué es, efectividad (95/88), no protege de ITS, no reemplaza a
+1. Bienvenida (solo la primera vez): qué es, aviso de ventana corta (11-17, sin efectividad medida), no protege de ITS, no reemplaza a
    un profesional, los datos no salen del teléfono. Botón "Entendido".
 2. Crear PIN: 6 a 8 dígitos, confirmar, aviso "si olvidas el PIN, se pierden los datos".
 3. Tres preguntas: fecha de inicio de la última regla (no futura), ¿tus ciclos duran entre 26 y 32

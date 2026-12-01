@@ -77,6 +77,14 @@ test('validarDatos: caso válido, ordena y quita repetidos', () => {
   assert.ok(validarDatos({ ...datos(), inicios: ['2024-02-29'] })); // bisiesto real
 });
 
+test('validarDatos: perfil.revisado opcional, debe ser fecha real', () => {
+  const p = (o) => ({ ...datos(), perfil: { ...datos().perfil, ...o } });
+  assert.equal(validarDatos(p({ revisado: '2026-11-01' })).perfil.revisado, '2026-11-01');
+  for (const x of ['2026-02-30', 123, null]) assert.throws(() => validarDatos(p({ revisado: x })), { message: 'Archivo no válido' }, String(x));
+  assert.equal(Object.hasOwn(validarDatos(datos()).perfil, 'revisado'), false);
+  assert.equal(Object.hasOwn(validarDatos(p({ revisado: undefined })).perfil, 'revisado'), false);
+});
+
 test('validarDatos: fechas imposibles o mal formadas', () => {
   for (const f of ['2026-02-30', '2025-02-29', '2026-13-01', '2026-00-10', '2026-04-31', '2026-1-1', '26-10-04', '2026/10/04', ' 2026-10-04', '2026-10-04T00:00', 20261004, null, {}]) {
     assert.throws(() => validarDatos({ ...datos(), inicios: [f] }), { message: 'Archivo no válido' }, String(f));

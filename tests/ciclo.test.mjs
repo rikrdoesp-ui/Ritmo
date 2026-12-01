@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  ciclos, evaluar, estadoDia, proximos, hoyISO, sumarDias, diasEntre,
+  ciclos, evaluar, estadoDia, proximos, hoyISO, sumarDias, diasEntre, preguntaPendiente, ventana,
 } from '../ciclo.js';
 
 const mk = (inicios, ciclosEnRango = 'si', excluido = false) =>
@@ -19,9 +19,9 @@ test('fechas: suma, diferencia, bisiesto y cruce de año', () => {
   assert.equal(hoyISO(new Date(2026, 0, 5, 23, 59)), '2026-01-05');
 });
 
-test('día del ciclo: 1, 7, 8, 19, 20, 32 y 33', () => {
+test('día del ciclo: 1, 10, 11, 17, 18, 32 y 33', () => {
   const datos = mk(['2026-09-03', '2026-10-01']);
-  const casos = [[1, 'bajo'], [7, 'bajo'], [8, 'alto'], [19, 'alto'], [20, 'bajo'], [32, 'bajo'], [33, 'retraso']];
+  const casos = [[1, 'bajo'], [10, 'bajo'], [11, 'alto'], [17, 'alto'], [18, 'bajo'], [32, 'bajo'], [33, 'retraso']];
   for (const [dia, tipo] of casos) {
     const hoy = sumarDias('2026-10-01', dia - 1);
     assert.deepEqual(estadoDia(datos, hoy, hoy), { fecha: hoy, tipo, diaCiclo: dia }, `día ${dia}`);
@@ -52,7 +52,7 @@ test('un ciclo fuera en 12 meses: aplica con aviso; dos: no aplica', () => {
   assert.deepEqual(evaluar(uno, '2026-10-01'), {
     aplica: true, motivo: 'ok', aviso: 'un-ciclo-fuera', fueraUltimoAnio: 1, ultimoInicio: '2026-09-23',
   });
-  assert.equal(estadoDia(uno, '2026-10-01', '2026-10-01').tipo, 'alto'); // día 9
+  assert.equal(estadoDia(uno, '2026-10-01', '2026-10-01').tipo, 'bajo'); // día 9
   const dos = mk(['2026-06-01', '2026-06-26', '2026-07-29', '2026-08-26']); // 25, 33, 28
   const ev = evaluar(dos, '2026-09-01');
   assert.equal(ev.aplica, false);
@@ -111,8 +111,8 @@ test('sin inicios: sin datos', () => {
 
 test('un solo inicio con perfil "si" ya calcula', () => {
   const datos = mk(['2026-10-01']);
-  assert.equal(evaluar(datos, '2026-10-08').aplica, true);
-  assert.equal(estadoDia(datos, '2026-10-08', '2026-10-08').tipo, 'alto');
+  assert.equal(evaluar(datos, '2026-10-11').aplica, true);
+  assert.equal(estadoDia(datos, '2026-10-11', '2026-10-11').tipo, 'alto');
 });
 
 test('inicio futuro se ignora', () => {
@@ -130,7 +130,7 @@ test('proximos devuelve 8 días consecutivos y respeta n', () => {
   const p = proximos(datos, '2026-10-05');
   assert.equal(p.length, 8);
   assert.deepEqual(p.map((d) => d.fecha), Array.from({ length: 8 }, (_, i) => sumarDias('2026-10-05', i)));
-  assert.deepEqual(p.map((d) => d.tipo), ['bajo', 'bajo', 'bajo', 'alto', 'alto', 'alto', 'alto', 'alto']);
+  assert.deepEqual(p.map((d) => d.tipo), ['bajo', 'bajo', 'bajo', 'bajo', 'bajo', 'bajo', 'alto', 'alto']);
   assert.equal(proximos(datos, '2026-10-05', 3).length, 3);
 });
 
@@ -189,4 +189,80 @@ test('estadoDia: fecha anterior al primer inicio da sin-datos aunque el método 
   const datos = mk(['2026-09-03', '2026-10-01']);
   assert.equal(evaluar(datos, '2026-10-10').aplica, true);
   assert.deepEqual(estadoDia(datos, '2026-08-01', '2026-10-10'), { fecha: '2026-08-01', tipo: 'sin-datos', diaCiclo: null });
+});
+
+test('preguntaPendiente: ciclo cerrado fuera de rango', () => {
+  const hoy = '2026-12-31';
+  assert.deepEqual(preguntaPendiente(mk(['2026-10-01', sumarDias('2026-10-01', 25)]), hoy), { falto: false });
+  assert.deepEqual(preguntaPendiente(mk(['2026-10-01', sumarDias('2026-10-01', 45)]), hoy), { falto: true });
+  assert.equal(preguntaPendiente(mk(['2026-10-01', sumarDias('2026-10-01', 29)]), hoy), null);
+});
+
+test('preguntaPendiente: inicio insertado en medio, con iso explícito', () => {
+  const hoy = '2026-12-31';
+  const a = '2026-08-01';
+  assert.equal(preguntaPendiente(mk([a, sumarDias(a, 29), sumarDias(a, 61)]), hoy, sumarDias(a, 29)), null); // 29 + 32
+  assert.deepEqual(preguntaPendiente(mk([a, sumarDias(a, 20), sumarDias(a, 61)]), hoy, sumarDias(a, 20)), { falto: true }); // 20 + 41
+  assert.equal(preguntaPendiente(mk([a, sumarDias(a, 20)]), hoy, '2026-09-09'), null); // iso que no está en la lista
+});
+
+test('preguntaPendiente: excluido, revisado, sin inicios', () => {
+  const hoy = '2026-12-31';
+  const fin = sumarDias('2026-10-01', 45);
+  assert.equal(preguntaPendiente(mk(['2026-10-01', fin], 'si', true), hoy), null);
+  const con = (revisado) => ({ ...mk(['2026-10-01', fin]), perfil: { ciclosEnRango: 'si', excluido: false, revisado } });
+  assert.equal(preguntaPendiente(con(fin), hoy), null);
+  assert.deepEqual(preguntaPendiente(con('2026-10-01'), hoy), { falto: true });
+  assert.equal(preguntaPendiente(mk([]), hoy), null);
+});
+
+// Inicios con las duraciones dadas, terminando en `fin`.
+const conDuraciones = (fin, durs) => {
+  const ini = [fin];
+  for (const d of [...durs].reverse()) ini.unshift(sumarDias(ini[0], -d));
+  return ini;
+};
+const HOY = '2026-12-01';
+
+test('ventana: con 5 ciclos es la fija 11-17', () => {
+  const v = ventana(mk(conDuraciones('2026-11-20', [28, 28, 28, 28, 28])), HOY);
+  assert.deepEqual(v, { ini: 11, fin: 17, personal: false, ciclos: 5, corto: null, largo: null });
+});
+
+test('ventana: 6 ciclos de 28 dan 10-17; de 27 a 30 dan 9-19', () => {
+  const v = ventana(mk(conDuraciones('2026-11-20', [28, 28, 28, 28, 28, 28])), HOY);
+  assert.deepEqual(v, { ini: 10, fin: 17, personal: true, ciclos: 6, corto: 28, largo: 28 });
+  const w = ventana(mk(conDuraciones('2026-11-20', [27, 28, 29, 30, 27, 30])), HOY);
+  assert.deepEqual([w.ini, w.fin, w.corto, w.largo], [9, 19, 27, 30]);
+});
+
+test('ventana: un ciclo de 25 entre ciclos de 28 baja el inicio a 7', () => {
+  const v = ventana(mk(conDuraciones('2026-11-20', [28, 25, 28, 28, 28, 28])), HOY);
+  assert.deepEqual([v.ini, v.fin, v.personal], [7, 17, true]);
+});
+
+test('ventana: ciclos que terminaron hace más de 365 días y futuros no cuentan', () => {
+  // 6 ciclos, pero el más antiguo termina hace 366 días: quedan 5.
+  const fin = sumarDias(HOY, -366);
+  const viejos = conDuraciones(fin, [28]);
+  const recientes = cadena(sumarDias(fin, 28), 5, 28).filter((f) => f <= HOY);
+  assert.equal(ventana(mk([...viejos, ...recientes.slice(1)]), HOY).ciclos, 5);
+  // Un inicio futuro se ignora.
+  const seis = conDuraciones('2026-11-20', [28, 28, 28, 28, 28, 28]);
+  assert.equal(ventana(mk([...seis, '2027-01-01']), HOY).ciclos, 6);
+});
+
+test('ventana: se acota a 1 y a 32, y si queda invertida usa la fija', () => {
+  const corto = ventana(mk(conDuraciones('2026-11-20', [10, 10, 10, 10, 10, 10])), HOY); // 10-18 -> ini 1, fin 1 negativo
+  assert.deepEqual([corto.ini, corto.fin, corto.personal], [11, 17, false]);
+  const largo = ventana(mk(conDuraciones('2026-11-20', [30, 30, 30, 30, 30, 60])), HOY); // 12 a 49 -> fin 32
+  assert.deepEqual([largo.ini, largo.fin], [12, 32]);
+});
+
+test('estadoDia: día 10 es alto con ventana 10-17 y bajo con la fija', () => {
+  const dia10 = (datos, hoy) => estadoDia(datos, sumarDias(datos.inicios.at(-1), 9), hoy).tipo;
+  const seis = mk(conDuraciones('2026-11-20', [28, 28, 28, 28, 28, 28]));
+  assert.equal(dia10(seis, sumarDias('2026-11-20', 9)), 'alto');
+  const cinco = mk(conDuraciones('2026-11-20', [28, 28, 28, 28, 28]));
+  assert.equal(dia10(cinco, sumarDias('2026-11-20', 9)), 'bajo');
 });

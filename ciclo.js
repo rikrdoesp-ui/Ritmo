@@ -1,5 +1,7 @@
-// Lógica pura del Método de Días Fijos. Sin DOM, sin red, sin almacenamiento.
-export const MIN_CICLO = 26, MAX_CICLO = 32, FERTIL_INI = 8, FERTIL_FIN = 19;
+// Lógica pura del calendario del ciclo. Sin DOM, sin red, sin almacenamiento.
+// Decisión de Ricardo (1-dic-2026): riesgo alto en los días 11 a 17, más corto que el método estudiado (8 a 19).
+export const MIN_CICLO = 26, MAX_CICLO = 32, FERTIL_INI = 11, FERTIL_FIN = 17;
+export const DIAS_FIJOS_INI = 8, DIAS_FIJOS_FIN = 19; // ventana del Método de Días Fijos, solo como referencia
 
 const MS_DIA = 86400000;
 const VENTANA_DIAS = 365; // "12 meses" se mide en 365 días, sin ajuste por bisiesto
@@ -40,6 +42,24 @@ export function ciclos(inicios) {
   return salida;
 }
 
+// Ciclos fuera de rango que el inicio `iso` cierra (con el anterior) o parte (con el siguiente).
+// null si no hay ninguno o `iso` no es un inicio válido (<= hoy). `falto`: alguno dura más de MAX_CICLO.
+export function cicloFuera(datos, hoy, iso) {
+  const ini = limpios(datos.inicios).filter((f) => f <= hoy);
+  if (!ini.includes(iso)) return null;
+  const fuera = ciclos(ini).filter((c) => (c.fin === iso || c.inicio === iso) && !c.enRango);
+  return fuera.length ? { falto: fuera.some((c) => c.duracion > MAX_CICLO) } : null;
+}
+
+// Pregunta por parto/lactancia/hormonal aún sin responder para `iso` (por defecto, el último inicio <= hoy).
+export function preguntaPendiente(datos, hoy, iso) {
+  const { excluido, revisado } = datos.perfil;
+  if (excluido) return null;
+  iso ??= limpios(datos.inicios).filter((f) => f <= hoy).at(-1);
+  if (iso === undefined || revisado === iso) return null;
+  return cicloFuera(datos, hoy, iso);
+}
+
 export function evaluar(datos, hoy) {
   const ini = limpios(datos.inicios).filter((f) => f <= hoy); // inicios futuros se ignoran
   const ultimoInicio = ini.length ? ini[ini.length - 1] : null;
@@ -61,6 +81,20 @@ export function evaluar(datos, hoy) {
   return res(true, 'ok', fueraUltimoAnio === 1 ? 'un-ciclo-fuera' : null);
 }
 
+// Ventana de riesgo alto. Decisión de Ricardo (1-dic-2026): con 6 o más ciclos completos del último año
+// se ajusta a la usuaria (método del calendario: más corto - 18, más largo - 11); si no, la fija 11-17.
+const CICLOS_MIN_VENTANA = 6;
+export function ventana(datos, hoy) {
+  const ini = limpios(datos.inicios).filter((f) => f <= hoy);
+  const duraciones = ciclos(ini).filter((c) => diasEntre(c.fin, hoy) <= VENTANA_DIAS).map((c) => c.duracion);
+  const fija = { ini: FERTIL_INI, fin: FERTIL_FIN, personal: false, ciclos: duraciones.length, corto: null, largo: null };
+  if (duraciones.length < CICLOS_MIN_VENTANA) return fija;
+  const corto = Math.min(...duraciones);
+  const largo = Math.max(...duraciones);
+  const v = { ini: Math.max(corto - 18, 1), fin: Math.min(largo - 11, MAX_CICLO) };
+  return v.ini > v.fin ? fija : { ...v, personal: true, ciclos: duraciones.length, corto, largo };
+}
+
 export function estadoDia(datos, fecha, hoy) {
   // Último inicio <= fecha, entre los válidos (<= hoy). Fecha anterior al primer inicio: sin día de ciclo.
   const previos = limpios(datos.inicios).filter((f) => f <= hoy && f <= fecha);
@@ -73,7 +107,8 @@ export function estadoDia(datos, fecha, hoy) {
     return { fecha, tipo: falta ? 'sin-datos' : 'no-aplica', diaCiclo: null };
   }
   if (diaCiclo === null) return { fecha, tipo: 'sin-datos', diaCiclo: null };
-  const tipo = diaCiclo >= FERTIL_INI && diaCiclo <= FERTIL_FIN ? 'alto' : 'bajo';
+  const v = ventana(datos, hoy);
+  const tipo = diaCiclo >= v.ini && diaCiclo <= v.fin ? 'alto' : 'bajo';
   return { fecha, tipo, diaCiclo };
 }
 

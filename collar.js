@@ -1,0 +1,36 @@
+// El collar de cuentas de la pantalla Hoy: un ciclo de 32 días en círculo, una cuenta por día.
+// Es solo dibujo (aria-hidden): el estado y el día ya se dicen en texto en la tarjeta.
+import { MAX_CICLO } from './ciclo.js';
+
+const NS = 'http://www.w3.org/2000/svg';
+
+const svgEl = (tag, attrs) => {
+  const e = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  return e;
+};
+
+// diaCiclo: día de hoy en el ciclo (o null). activo: false pinta todas las cuentas en neutro.
+// ventana: { ini, fin } de riesgo alto (ciclo.ventana).
+export function collar(diaCiclo, activo, ventana) {
+  const svg = svgEl('svg', { viewBox: '0 0 200 200', class: 'collar', 'aria-hidden': 'true', focusable: 'false' });
+  for (let d = 1; d <= MAX_CICLO; d++) {
+    const a = ((d - 1) / MAX_CICLO) * 2 * Math.PI - Math.PI / 2; // día 1 arriba, en sentido horario
+    const fertil = d >= ventana.ini && d <= ventana.fin;
+    const tipo = !activo ? 'apagada' : d === 1 ? 'regla' : fertil ? 'alto' : 'bajo';
+    const paso = diaCiclo == null ? '' : d < diaCiclo ? ' pasada' : d === diaCiclo ? ' hoy' : '';
+    svg.append(svgEl('circle', {
+      cx: (100 + 84 * Math.cos(a)).toFixed(2),
+      cy: (100 + 84 * Math.sin(a)).toFixed(2),
+      r: d === diaCiclo ? 9 : fertil ? 6.5 : 4.5,
+      class: `cuenta ${tipo}${paso}`,
+    }));
+  }
+  if (diaCiclo != null) {
+    svg.append(svgEl('text', { x: 100, y: 78, class: 'collar-dia' }));
+    svg.lastChild.textContent = 'día';
+    svg.append(svgEl('text', { x: 100, y: 128, class: 'collar-n' }));
+    svg.lastChild.textContent = String(diaCiclo);
+  }
+  return svg;
+}
