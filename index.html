@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Ritmo</title>
+<meta name="description" content="Días de riesgo bajo y alto de embarazo con el Método de Días Fijos. Sin cuenta y sin conexión.">
+<meta name="theme-color" content="#fbf8f5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#151215" media="(prefers-color-scheme: dark)">
+<meta name="color-scheme" content="light dark">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="estilos.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<a class="sr saltar" href="#contenido">Saltar al contenido</a>
+<header class="cab"><span class="marca">Ritmo</span></header>
+<div id="msg" class="barra-msg" role="status" aria-live="polite"></div>
+
+<main id="contenido" tabindex="-1">
+
+<section id="p-bienvenida" hidden aria-labelledby="h-bienvenida">
+  <h1 id="h-bienvenida" tabindex="-1">Bienvenida a Ritmo</h1>
+  <p>Ritmo te muestra qué días tienes riesgo bajo o alto de embarazo con el Método de Días Fijos.</p>
+  <ul class="puntos">
+    <li>Sirve si tus ciclos duran entre 26 y 32 días. Los días 8 a 19 de cada ciclo tienen riesgo alto.</li>
+    <li>Efectividad en un año: 95 de cada 100 no se embarazan si lo usan al pie de la letra, y 88 de cada 100 en el uso típico.</li>
+    <li>No protege de infecciones de transmisión sexual.</li>
+    <li>No reemplaza a un profesional de salud.</li>
+    <li>Tus datos se quedan en este teléfono, cifrados con tu PIN. No hay cuenta ni servidor.</li>
+    <li>En iPhone, instala Ritmo en la pantalla de inicio: Safari borra los datos de los sitios no instalados tras 7 días sin uso. Conviene exportar una copia de vez en cuando.</li>
+  </ul>
+  <button id="btn-entendido" type="button" class="btn primario">Entendido</button>
+</section>
+
+<section id="p-pin" hidden aria-labelledby="h-pin">
+  <h1 id="h-pin" tabindex="-1">Crea tu PIN</h1>
+  <p>De 6 a 8 dígitos. Te lo pediremos cada vez que abras Ritmo.</p>
+  <p class="aviso">Si olvidas el PIN, se pierden los datos. No hay forma de recuperarlos.</p>
+  <form id="form-pin" novalidate>
+    <div class="campo">
+      <label for="pin1">PIN</label>
+      <input id="pin1" type="password" inputmode="numeric" pattern="[0-9]*" minlength="6" maxlength="8" autocomplete="new-password" aria-describedby="pin-error" required>
+    </div>
+    <div class="campo">
+      <label for="pin2">Repite el PIN</label>
+      <input id="pin2" type="password" inputmode="numeric" pattern="[0-9]*" minlength="6" maxlength="8" autocomplete="new-password" aria-describedby="pin-error" required>
+    </div>
+    <p id="pin-error" class="error" role="alert"></p>
+    <button type="submit" class="btn primario">Crear PIN</button>
+  </form>
+</section>
+
+<section id="p-preguntas" hidden aria-labelledby="h-preguntas">
+  <h1 id="h-preguntas" tabindex="-1">Tres preguntas</h1>
+  <form id="form-preguntas" novalidate>
+    <div class="campo">
+      <label for="fecha-regla">¿Qué día empezó tu última regla?</label>
+      <p id="fecha-ayuda" class="ayuda">Es el primer día de sangrado. No puede ser una fecha futura.</p>
+      <input id="fecha-regla" type="date" required aria-describedby="fecha-ayuda q-error">
+    </div>
+    <div id="q-perfil"></div>
+    <p id="q-error" class="error" role="alert"></p>
+    <button type="submit" class="btn primario">Continuar</button>
+  </form>
+</section>
+
+<section id="p-error" hidden aria-labelledby="h-error">
+  <h1 id="h-error" tabindex="-1">No se pudo abrir Ritmo</h1>
+  <p>No se pudo leer el almacenamiento de este navegador. Tus datos pueden estar ahí y no se tocan. Cierra otras ventanas de Ritmo, sal de la navegación privada o prueba con otro navegador, y vuelve a abrir la app.</p>
+</section>
+
+<section id="p-bloqueo" hidden aria-labelledby="h-bloqueo">
+  <h1 id="h-bloqueo" tabindex="-1">Ritmo está bloqueado</h1>
+  <form id="form-bloqueo" novalidate>
+    <div class="campo">
+      <label for="pin-bloqueo">Escribe tu PIN</label>
+      <input id="pin-bloqueo" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="current-password" aria-describedby="bloqueo-error" required>
+    </div>
+    <p id="bloqueo-error" class="error" role="alert"></p>
+    <p id="bloqueo-espera" class="aviso" hidden></p>
+    <button id="btn-abrir" type="submit" class="btn primario">Abrir</button>
+  </form>
+  <p><button id="btn-olvide" type="button" class="btn enlace">Olvidé mi PIN</button></p>
+</section>
+
+<section id="p-hoy" hidden aria-labelledby="h-hoy">
+  <h1 id="h-hoy" tabindex="-1">Hoy</h1>
+  <p id="hoy-fecha" class="fecha"></p>
+  <div id="tarjeta" class="tarjeta">
+    <p id="t-glifo" class="glifo" aria-hidden="true"></p>
+    <h2 id="t-estado"></h2>
+    <p id="t-dia" class="dia-ciclo"></p>
+    <p id="t-detalle"></p>
+    <p id="t-motivo"></p>
+  </div>
+  <p id="hoy-aviso" class="aviso" hidden></p>
+  <div class="acciones">
+    <button id="btn-hoy" type="button" class="btn primario">Me vino hoy</button>
+    <button id="btn-otro" type="button" class="btn sec">Fue otro día</button>
+  </div>
+  <h2>Próximos 7 días</h2>
+  <ul id="proximos" class="lista-dias"></ul>
+  <p class="nota">Ritmo no protege de infecciones de transmisión sexual ni reemplaza a un profesional de salud.</p>
+</section>
+
+<section id="p-calendario" hidden aria-labelledby="h-cal">
+  <h1 id="h-cal" tabindex="-1">Calendario</h1>
+  <div class="mes-nav">
+    <button id="mes-ant" type="button" class="btn sec icono" aria-label="Mes anterior">&#8249;</button>
+    <h2 id="mes-titulo" aria-live="polite"></h2>
+    <button id="mes-sig" type="button" class="btn sec icono" aria-label="Mes siguiente">&#8250;</button>
+  </div>
+  <table class="cal">
+    <caption id="cal-caption" class="sr"></caption>
+    <thead><tr>
+      <th scope="col" abbr="lunes">lun</th><th scope="col" abbr="martes">mar</th><th scope="col" abbr="miércoles">mié</th>
+      <th scope="col" abbr="jueves">jue</th><th scope="col" abbr="viernes">vie</th><th scope="col" abbr="sábado">sáb</th>
+      <th scope="col" abbr="domingo">dom</th>
+    </tr></thead>
+    <tbody id="cal-cuerpo"></tbody>
+  </table>
+  <ul class="leyenda">
+    <li><span class="muestra alto">Alto</span> riesgo alto</li>
+    <li><span class="muestra bajo">Bajo</span> riesgo bajo</li>
+    <li><span class="muestra retraso">Retraso</span> retraso</li>
+    <li><span class="muestra inicio">Regla</span> inicio de regla</li>
+  </ul>
+  <p class="nota">Solo se muestran hasta 7 días hacia adelante. Después no hay predicción.</p>
+  <h2 id="h-inicios" tabindex="-1">Inicios registrados</h2>
+  <p id="sin-inicios" hidden>Aún no hay inicios registrados.</p>
+  <ul id="lista-inicios" class="lista-inicios"></ul>
+</section>
+
+<section id="p-ajustes" hidden aria-labelledby="h-ajustes">
+  <h1 id="h-ajustes" tabindex="-1">Ajustes</h1>
+
+  <h2>Tus respuestas</h2>
+  <form id="form-ajustes" novalidate>
+    <div id="aj-perfil"></div>
+    <p id="aj-error" class="error" role="alert"></p>
+    <button type="submit" class="btn sec">Guardar respuestas</button>
+  </form>
+
+  <h2>Copia de seguridad</h2>
+  <p>La copia sale cifrada con una frase que eliges al exportar (no es tu PIN). Guárdala donde tú decidas y no la guardes junto a la frase. Exporta una copia de vez en cuando.</p>
+  <p>En iPhone, instala Ritmo en la pantalla de inicio: Safari borra los datos de los sitios no instalados tras 7 días sin uso.</p>
+  <div class="acciones">
+    <button id="btn-exportar" type="button" class="btn sec">Exportar copia cifrada</button>
+    <button id="btn-importar" type="button" class="btn sec">Importar copia</button>
+  </div>
+
+  <h2>Seguridad</h2>
+  <div class="acciones">
+    <button id="btn-bloquear" type="button" class="btn sec">Bloquear ahora</button>
+  </div>
+
+  <h2>Borrar todo</h2>
+  <p>Elimina tus datos de este dispositivo. No se puede deshacer.</p>
+  <div class="acciones">
+    <button id="btn-borrar" type="button" class="btn peligro">Borrar todo</button>
+  </div>
+
+  <h2>Acerca del método</h2>
+  <p>Método de Días Fijos: el ciclo cuenta desde el primer día de sangrado, y los días 8 a 19 tienen riesgo alto. Solo aplica con ciclos de 26 a 32 días.</p>
+  <p>En un año, 95 de cada 100 no se embarazan si lo usan al pie de la letra, y 88 de cada 100 en el uso típico. No protege de infecciones de transmisión sexual y no reemplaza a un profesional de salud.</p>
+</section>
+
+</main>
+
+<nav id="nav" class="nav" aria-label="Principal" hidden>
+  <button type="button" data-ir="hoy">Hoy</button>
+  <button type="button" data-ir="calendario">Calendario</button>
+  <button type="button" data-ir="ajustes">Ajustes</button>
+</nav>
+
+<dialog id="dlg-confirmar" aria-labelledby="conf-titulo" aria-describedby="conf-texto">
+  <form id="conf-form" novalidate>
+    <h2 id="conf-titulo"></h2>
+    <p id="conf-texto"></p>
+    <div id="conf-fila" class="campo" hidden>
+      <label id="conf-etiqueta" for="conf-campo"></label>
+      <input id="conf-campo" type="text" aria-describedby="conf-error" autocomplete="off" autocapitalize="characters" spellcheck="false">
+    </div>
+    <p id="conf-error" class="error" role="alert"></p>
+    <div class="acciones fila">
+      <button id="conf-cancelar" type="button" class="btn sec">Cancelar</button>
+      <button id="conf-ok" type="submit" class="btn primario"></button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlg-dia" aria-labelledby="dia-titulo">
+  <form id="dia-form" novalidate>
+    <h2 id="dia-titulo">¿Qué día te vino?</h2>
+    <div class="campo">
+      <label for="dia-fecha">Primer día de sangrado</label>
+      <input id="dia-fecha" type="date" required aria-describedby="dia-error">
+    </div>
+    <p id="dia-error" class="error" role="alert"></p>
+    <div class="acciones fila">
+      <button id="dia-cancelar" type="button" class="btn sec">Cancelar</button>
+      <button type="submit" class="btn primario">Guardar</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlg-exportar" aria-labelledby="exp-titulo" aria-describedby="exp-texto">
+  <form id="exp-form" novalidate>
+    <h2 id="exp-titulo">Exportar copia cifrada</h2>
+    <p id="exp-texto" class="aviso">Sin esta frase la copia no se puede abrir. No la guardes junto a la copia.</p>
+    <div class="campo">
+      <label for="exp-frase1">Frase de la copia (10 caracteres o más)</label>
+      <input id="exp-frase1" type="password" maxlength="200" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="exp-error" required>
+    </div>
+    <div class="campo">
+      <label for="exp-frase2">Repite la frase</label>
+      <input id="exp-frase2" type="password" maxlength="200" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="exp-error" required>
+      <label class="opcion ver"><input id="exp-ver" type="checkbox"><span>Mostrar la frase</span></label>
+    </div>
+    <p id="exp-error" class="error" role="alert"></p>
+    <div class="acciones fila">
+      <button id="exp-cancelar" type="button" class="btn sec">Cancelar</button>
+      <button type="submit" class="btn primario">Exportar</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlg-excluido" aria-labelledby="exc-titulo" aria-describedby="exc-texto exc-falto">
+  <h2 id="exc-titulo" tabindex="-1">Un ciclo salió fuera de 26 a 32 días</h2>
+  <p id="exc-texto">¿Tuviste un parto, estás dando pecho o dejaste un anticonceptivo hormonal hace menos de 3 meses?</p>
+  <p id="exc-falto" hidden>¿Te faltó anotar una regla? Si es así, agrégala en el calendario.</p>
+  <div class="acciones fila">
+    <button id="exc-si" type="button" class="btn primario">Sí</button>
+    <button id="exc-no" type="button" class="btn sec">No</button>
+  </div>
+</dialog>
+
+<dialog id="dlg-importar"aria-labelledby="imp-titulo" aria-describedby="imp-texto">
+  <form id="imp-form" novalidate>
+    <h2 id="imp-titulo">Importar copia</h2>
+    <p id="imp-texto">Reemplaza los datos que hay ahora en este dispositivo.</p>
+    <div class="campo">
+      <label for="imp-archivo">Archivo de la copia</label>
+      <input id="imp-archivo" type="file" accept=".json,application/json" aria-describedby="imp-error" required>
+    </div>
+    <div class="campo">
+      <label for="imp-frase">Frase de la copia</label>
+      <input id="imp-frase" type="password" maxlength="200" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="imp-error" required>
+      <label class="opcion ver"><input id="imp-ver" type="checkbox"><span>Mostrar la frase</span></label>
+    </div>
+    <p id="imp-error" class="error" role="alert"></p>
+    <div class="acciones fila">
+      <button id="imp-cancelar" type="button" class="btn sec">Cancelar</button>
+      <button type="submit" class="btn primario">Importar</button>
+    </div>
+  </form>
+</dialog>
+
+<noscript><p class="aviso">Ritmo necesita JavaScript para funcionar.</p></noscript>
+</body>
+</html>

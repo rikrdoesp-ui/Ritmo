@@ -1,0 +1,174 @@
+# Ritmo: diseño y contratos entre módulos
+
+PWA en español para saber qué días tiene una mujer riesgo bajo o alto de embarazo según el
+Método de Días Fijos. Sin cuenta, sin servidor, sin red después de instalarla. Datos cifrados
+con un PIN en el propio dispositivo. Proyecto de portafolio con repo público.
+
+## Reglas del método (no cambiar sin hablar con Ricardo)
+
+- Día 1 del ciclo = primer día de sangrado. Días 8 a 19 inclusive: fértiles (riesgo alto).
+- El método solo aplica con ciclos de 26 a 32 días (duración = días entre dos inicios seguidos).
+- Si en los últimos 12 meses hay más de un ciclo completo fuera de 26-32, el método deja de aplicar.
+  Con exactamente uno, sigue aplicando pero se avisa.
+- Si el ciclo en curso pasa de 32 días sin nueva regla: estado "retraso" (se trata como riesgo alto
+  y se sugiere una prueba de embarazo). Decisión de Ricardo (1-dic-2026): el retraso se muestra
+  aunque el método no aplique; solo no se muestra si no hay ningún inicio registrado.
+- Decisión de Ricardo (1-dic-2026): cuando un inicio nuevo cierra un ciclo fuera de 26-32, la app
+  vuelve a preguntar si hubo parto, lactancia o anticonceptivo hormonal reciente (no cada X meses).
+- No aplica si la usuaria indicó parto reciente, lactancia o que dejó un anticonceptivo hormonal
+  hace menos de 3 meses (`perfil.excluido`), ni si dijo que sus ciclos no caen en 26-32.
+- Si dijo "no sé", se registra y no se calcula riesgo hasta tener 2 ciclos completos (3 inicios),
+  ambos dentro de 26-32.
+- Nunca se dice "seguro". Textos: "Riesgo alto: usa condón", "Riesgo bajo", "Faltan datos",
+  "El método no aplica ahora", "Retraso: considera una prueba de embarazo".
+- Efectividad que se muestra al inicio: 95 de cada 100 usado al pie de la letra, 88 de cada 100 en
+  el uso típico, en un año. No protege de infecciones de transmisión sexual. No reemplaza a un
+  profesional de salud.
+- No se usa Ogino-Knaus. El sintotérmico queda para la versión 2.
+
+## Archivos
+
+```
+index.html        estructura, CSP, carga app.js como módulo
+estilos.css       estilos (claro y oscuro)
+app.js            interfaz; importa ciclo.js y almacen.js
+ciclo.js          lógica pura del método (sin DOM, sin red, sin almacenamiento)
+almacen.js        cifrado + IndexedDB + exportar/importar
+sw.js             service worker (sin conexión), mismo patrón que Vigía
+manifest.webmanifest, icon-192.png, icon-512.png, icon-maskable-512.png, apple-touch-icon.png
+tests/ciclo.test.mjs, tests/almacen.test.mjs   (npm test)
+```
+
+Todo es JavaScript sin framework, sin dependencias y sin CDN. Módulos ES nativos.
+
+## Formato de datos
+
+Fechas siempre como texto `YYYY-MM-DD` (fecha local de la usuaria). La aritmética de días se hace
+en UTC (`Date.UTC`) para no depender de husos ni cambios de hora.
+
+```js
+datos = {
+  v: 1,
+  inicios: ['2026-10-04', '2026-11-01'],   // inicios de regla, ordenados, sin repetidos
+  perfil: {
+    ciclosEnRango: 'si' | 'no' | 'nose',
+    excluido: false                         // parto/lactancia/hormonal reciente
+  }
+}
+```
+
+## Contrato de `ciclo.js`
+
+```js
+export const MIN_CICLO = 26, MAX_CICLO = 32, FERTIL_INI = 8, FERTIL_FIN = 19;
+
+export function hoyISO(fecha = new Date())          // 'YYYY-MM-DD' en hora local
+export function sumarDias(iso, n)                   // 'YYYY-MM-DD'
+export function diasEntre(isoA, isoB)               // entero, B - A
+
+// Ciclos completos a partir de los inicios: [{ inicio, fin, duracion, enRango }]
+export function ciclos(inicios)
+
+// Diagnóstico general a la fecha `hoy`:
+// { aplica: boolean,
+//   motivo: 'ok' | 'sin-inicios' | 'faltan-ciclos' | 'perfil-no' | 'excluido' | 'fuera-de-rango',
+//   aviso: null | 'un-ciclo-fuera',           // 1 ciclo fuera de rango en 12 meses
+//   fueraUltimoAnio: number,
+//   ultimoInicio: string | null }
+export function evaluar(datos, hoy)
+
+// Estado de un día concreto (hoy o futuro cercano), usando el último inicio <= fecha:
+// { fecha, tipo: 'alto' | 'bajo' | 'retraso' | 'sin-datos' | 'no-aplica', diaCiclo: number | null }
+export function estadoDia(datos, fecha, hoy)
+
+// Hoy y los n-1 días siguientes (por defecto 8: hoy + 7).
+export function proximos(datos, hoy, n = 8)
+```
+
+Reglas de `estadoDia`:
+- Primero: si hay un último inicio <= fecha (entre los inicios <= hoy) y diaCiclo > 32, el tipo es
+  `'retraso'` con su diaCiclo, aplique o no el método. Sin inicios no hay retraso.
+- Si no es retraso y `evaluar` dice que no aplica: `'no-aplica'` (o `'sin-datos'` si el motivo es
+  `sin-inicios` o `faltan-ciclos`), con diaCiclo null.
+- diaCiclo 1-7 y 20-32: `'bajo'`; 8-19: `'alto'`; mayor que 32: `'retraso'`.
+- Para fechas futuras se usa el último inicio registrado (no se predice la siguiente regla).
+  Con una ventana de 7 días esto nunca marca como bajo un día fértil del ciclo siguiente.
+- Un inicio con fecha futura es un error de datos: se ignora en `evaluar`.
+
+## Contrato de `almacen.js`
+
+```js
+// Puras, se prueban en Node (globalThis.crypto existe en Node 22):
+export async function cifrar(pin, datos)   // -> sobre { v:1, kdf:'PBKDF2-SHA256', iter, salt, iv, ct } (base64)
+export async function descifrar(pin, sobre) // -> datos validados; lanza Error('PIN incorrecto') o Error('Archivo no válido')
+export function validarDatos(d)             // -> datos normalizados o lanza Error('Archivo no válido')
+
+// Con IndexedDB (base 'ritmo', almacén 'kv', clave 'sobre'):
+export async function existe()             // ¿hay datos guardados?
+export async function crear(pin, datos)    // guarda y deja la llave en memoria
+export async function abrir(pin)           // -> datos; deja la llave en memoria
+export async function guardar(datos)       // re-cifra con la llave en memoria (iv nuevo cada vez)
+export function cerrar()                   // olvida la llave
+export async function borrarTodo()
+export async function exportarBlob(datos, frase) // Blob JSON: cifrar(frase, datos) con ITER; frase validada
+export async function importar(file, frase)  // valida tamaño (<= 1 MB), descifra con la frase,
+                                             // guarda con la llave de la sesión abierta (el PIN no cambia), -> datos
+export function validarFrase(frase)          // true si tiene 10 a 200 caracteres (cuenta caracteres reales, no bytes)
+export const ERR_FRASE                       // 'Frase incorrecta' (fallo de AES-GCM al importar)
+```
+
+Copia cifrada con frase (decisión de Ricardo, 1-dic-2026): el PIN solo protege el uso diario
+dentro del teléfono. La copia que sale del teléfono se cifra con una frase aparte de 10 caracteres
+o más, porque con 6-8 dígitos un archivo robado se descifra en horas con una tarjeta gráfica.
+La frase no se guarda en ningún lado. `exportarBlob` e `importar` exigen sesión abierta.
+
+- PBKDF2-SHA256 con 600 000 iteraciones, sal aleatoria de 16 bytes, AES-GCM 256 con IV de 12 bytes
+  nuevo en cada guardado. La llave es `CryptoKey` no extraíble.
+- PIN: solo dígitos, de 6 a 8 (con 4 dígitos un respaldo robado se descifra en minutos). La validación de formato vive en la interfaz; `cifrar` rechaza un PIN vacío.
+- `validarDatos`: `v === 1`; `inicios` arreglo de fechas `YYYY-MM-DD` reales (no 2026-02-30),
+  máximo 500; `perfil.ciclosEnRango` en el conjunto permitido; `perfil.excluido` booleano.
+  Devuelve copia ordenada y sin repetidos. Ignora campos extra.
+- Nunca se guarda el PIN ni la llave en ningún almacenamiento.
+
+## Interfaz (`index.html`, `app.js`, `estilos.css`)
+
+Pantallas:
+1. Bienvenida (solo la primera vez): qué es, efectividad (95/88), no protege de ITS, no reemplaza a
+   un profesional, los datos no salen del teléfono. Botón "Entendido".
+2. Crear PIN: 6 a 8 dígitos, confirmar, aviso "si olvidas el PIN, se pierden los datos".
+3. Tres preguntas: fecha de inicio de la última regla (no futura), ¿tus ciclos duran entre 26 y 32
+   días? (sí / no / no sé), ¿tuviste un parto en los últimos meses, estás dando pecho o dejaste
+   pastillas, inyección, implante o DIU hormonal hace menos de 3 meses? (sí / no).
+4. Bloqueo: pide el PIN cada vez que se abre y tras 5 minutos en segundo plano.
+5. Hoy: tarjeta grande con el estado de hoy y el día del ciclo, lista de los 7 días siguientes,
+   botón principal "Me vino hoy" y opción "Fue otro día" con selector de fecha. Muestra el aviso si
+   lo hay y, si no aplica, el motivo en palabras simples y la sugerencia de otro método.
+6. Calendario: mes con navegación; marca inicios registrados, estados pasados según los inicios y
+   hasta 7 días hacia adelante (después, sin predicción). Lista de inicios con opción de borrar uno
+   (con confirmación).
+7. Ajustes: cambiar respuestas del perfil, exportar copia cifrada, importar copia, bloquear,
+   borrar todo (confirmación escribiendo "BORRAR").
+   - Exportar: diálogo que pide la frase dos veces (10 caracteres o más), con el aviso "sin esta
+     frase la copia no se puede abrir; no la guardes junto a la copia".
+   - Importar: archivo + frase de la copia; confirma que reemplaza los datos actuales; el PIN sigue igual.
+8. Pregunta tras ciclo fuera de rango: al registrar o corregir un inicio que deja un ciclo completo
+   fuera de 26-32, un diálogo pregunta "¿Tuviste un parto, estás dando pecho o dejaste un
+   anticonceptivo hormonal hace menos de 3 meses?". Sí → `perfil.excluido = true` y se guarda.
+   No → nada. Si el ciclo pasa de 32 días, el diálogo también dice "¿Te faltó anotar una regla?
+   Si es así, agrégala en el calendario".
+
+Requisitos:
+- Estado con color y texto siempre; nunca solo color. Contraste WCAG 2.1 AA en claro y oscuro.
+- Todo usable con teclado, foco visible, etiquetas en cada control, `aria-live` para cambios de
+  estado, objetivos táctiles de 44 px o más, `prefers-reduced-motion`.
+- Datos de la usuaria solo con `textContent`, nunca `innerHTML`.
+- CSP en `<meta>`: `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:;
+  connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'`.
+- Sin estilos ni scripts en línea (por la CSP).
+- Funciona con un servidor local estático (`node tools/servir.mjs 8097`), no desde `file://`.
+
+## Publicación
+
+En una organización de GitHub propia (`ritmo-app.github.io` o el nombre que elija Ricardo), nunca
+en la cuenta de Vigía: el mismo origen compartiría IndexedDB, localStorage y caché con otras apps.
+Cambiar `VERSION` en sw.js en cada publicación.

@@ -1,0 +1,11 @@
+{
+  "name": "ritmo",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "PWA local para el Método de Días Fijos. Sin cuenta, sin servidor, datos cifrados en el teléfono.",
+  "scripts": {
+    "test": "node --test \"tests/*.test.mjs\""
+  },
+  "license": "MIT"
+}

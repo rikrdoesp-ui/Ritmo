@@ -1,0 +1,653 @@
+// Interfaz de Ritmo. La lógica del método vive en ciclo.js y el cifrado en almacen.js.
+import * as ciclo from './ciclo.js';
+import * as almacen from './almacen.js';
+
+// Anti-clickjacking: GitHub Pages no permite la cabecera, así que en un marco no se muestra ni arranca.
+const enMarco = window.top !== window.self;
+if (enMarco) document.documentElement.hidden = true;
+
+const $ = (id) => document.getElementById(id);
+const PANTALLAS = ['bienvenida', 'pin', 'preguntas', 'bloqueo', 'hoy', 'calendario', 'ajustes', 'error'];
+const TITULOS = { hoy: 'Hoy', calendario: 'Calendario', ajustes: 'Ajustes' };
+const LS_VISTO = 'ritmo-bienvenida';
+const LS_INTENTOS = 'ritmo-intentos';
+const BLOQUEO_MS = 5 * 60 * 1000;
+const RE_PIN = /^\d{6,8}$/;
+
+const state = { datos: null, hoy: null, mes: null, ocultoDesde: null };
+let temporizadorOculto = null;
+let confirmarTexto = '';
+
+const el = (tag, cls, texto) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (texto != null) e.textContent = texto;
+  return e;
+};
+const pad = (n) => String(n).padStart(2, '0');
+const fecha = (iso, op) => new Date(iso + 'T00:00:00Z').toLocaleDateString('es', { ...op, timeZone: 'UTC' });
+const fmtLarga = (iso) => fecha(iso, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+const fmtCorta = (iso) => fecha(iso, { weekday: 'short', day: 'numeric', month: 'short' });
+const mayus = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+function ls(op, clave, valor) {
+  try {
+    if (op === 'get') return localStorage.getItem(clave);
+    if (op === 'set') localStorage.setItem(clave, valor);
+    else localStorage.removeItem(clave);
+  } catch { /* sin almacenamiento local: la app funciona igual */ }
+  return null;
+}
+
+function msg(texto) { $('msg').textContent = texto || ''; }
+function msgVisible(texto) { msg(texto); $('msg').scrollIntoView({ block: 'nearest' }); }
+
+// Marca el campo con error, lo asocia al mensaje y le da el foco.
+function fallo(campo, err, texto) {
+  err.textContent = texto;
+  campo.setAttribute('aria-invalid', 'true');
+  campo.focus();
+}
+function limpiarInvalidos() {
+  for (const e of document.querySelectorAll('[aria-invalid]')) e.removeAttribute('aria-invalid');
+}
+const quitarInvalido = (e) => e.target.removeAttribute?.('aria-invalid');
+document.addEventListener('input', quitarInvalido);
+document.addEventListener('change', quitarInvalido);
+
+function mostrar(nombre) {
+  msg('');
+  for (const p of PANTALLAS) $('p-' + p).hidden = p !== nombre;
+  $('nav').hidden = !TITULOS[nombre];
+  for (const b of document.querySelectorAll('#nav button')) {
+    if (b.dataset.ir === nombre) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+  }
+  document.title = (TITULOS[nombre] ? TITULOS[nombre] + ' · ' : '') + 'Ritmo';
+  // En el bloqueo lo único que se hace es escribir el PIN: el foco va directo al campo.
+  (nombre === 'bloqueo' ? $('pin-bloqueo') : $('p-' + nombre).querySelector('h1')).focus();
+  window.scrollTo(0, 0);
+}
+
+// ---- Perfil (preguntas y ajustes) ----
+function radios(cont, name, leyenda, ayuda, opciones, valor) {
+  const fs = el('fieldset', 'grupo');
+  fs.append(el('legend', null, leyenda));
+  if (ayuda) {
+    const p = el('p', 'ayuda', ayuda);
+    p.id = name + '-ayuda';
+    fs.setAttribute('aria-describedby', p.id);
+    fs.append(p);
+  }
+  for (const [v, t] of opciones) {
+    const l = el('label', 'opcion');
+    const i = document.createElement('input');
+    i.type = 'radio'; i.name = name; i.value = v; i.checked = v === valor;
+    if (!fs.querySelector('input')) i.required = true;
+    l.append(i, el('span', null, t));
+    fs.append(l);
+  }
+  cont.append(fs);
+}
+
+function pintarPerfil(cont, pref, perfil) {
+  cont.replaceChildren();
+  radios(cont, pref + '-ciclos', '¿Tus ciclos duran entre 26 y 32 días?',
+    'Cuenta desde el primer día de una regla hasta el día anterior a la siguiente.',
+    [['si', 'Sí'], ['no', 'No'], ['nose', 'No sé']], perfil && perfil.ciclosEnRango);
+  radios(cont, pref + '-excl', '¿Parto reciente, lactancia o anticonceptivo hormonal?',
+    'Parto en los últimos meses, estás dando pecho, o dejaste pastillas, inyección, implante o DIU hormonal hace menos de 3 meses.',
+    [['si', 'Sí'], ['no', 'No']], perfil ? (perfil.excluido ? 'si' : 'no') : undefined);
+}
+
+function leerPerfil(cont, pref) {
+  const c = cont.querySelector(`input[name="${pref}-ciclos"]:checked`);
+  const x = cont.querySelector(`input[name="${pref}-excl"]:checked`);
+  return c && x ? { ciclosEnRango: c.value, excluido: x.value === 'si' } : null;
+}
+
+// Primer radio del primer grupo sin responder (para dar el foco al fallar).
+function primerSinResponder(cont, pref) {
+  for (const g of ['ciclos', 'excl']) {
+    if (!cont.querySelector(`input[name="${pref}-${g}"]:checked`)) return cont.querySelector(`input[name="${pref}-${g}"]`);
+  }
+  return null;
+}
+
+// ---- Guardado ----
+async function persistir(nuevo) {
+  try {
+    await almacen.guardar(nuevo);
+    if (!state.datos) return false; // se bloqueó mientras guardaba
+    state.datos = nuevo;
+    return true;
+  } catch {
+    if (state.datos) msg('No se pudo guardar. Intenta de nuevo.');
+    return false;
+  }
+}
+
+// ---- Render ----
+const TEXTO_ESTADO = {
+  alto: 'Riesgo alto: usa condón',
+  bajo: 'Riesgo bajo',
+  retraso: 'Retraso: considera una prueba de embarazo',
+  'sin-datos': 'Faltan datos',
+  'no-aplica': 'El método no aplica ahora',
+};
+const CORTO = { alto: 'Riesgo alto', bajo: 'Riesgo bajo', retraso: 'Retraso', 'sin-datos': 'Faltan datos', 'no-aplica': 'No aplica' };
+const AVISO_CICLO = 'Uno de tus ciclos del último año duró fuera de 26 a 32 días. El método sigue aplicando, pero si pasa otra vez dejará de aplicar.';
+const GLIFO ={ alto: '▲', bajo: '●', retraso: '!', 'sin-datos': '?', 'no-aplica': '✕' };
+const MOTIVO = {
+  'sin-inicios': 'Anota el primer día de tu última regla para empezar.',
+  'faltan-ciclos': 'Faltan datos: se necesitan 2 ciclos completos seguidos de 26 a 32 días (3 inicios de regla).',
+  'perfil-no': 'Dijiste que tus ciclos no duran siempre entre 26 y 32 días. Usa otro método y consulta a un profesional de salud.',
+  excluido: 'Con parto reciente, lactancia o un anticonceptivo hormonal dejado hace poco, los ciclos cambian. Usa otro método y consulta a un profesional de salud.',
+  'fuera-de-rango': 'En el último año tuviste más de un ciclo fuera de 26 a 32 días. Usa otro método y consulta a un profesional de salud.',
+};
+
+function renderHoy() {
+  const { datos, hoy } = state;
+  const ev = ciclo.evaluar(datos, hoy);
+  const est = ciclo.estadoDia(datos, hoy, hoy);
+  $('hoy-fecha').textContent = mayus(fmtLarga(hoy));
+  $('tarjeta').className = 'tarjeta estado-' + est.tipo;
+  $('t-glifo').textContent = GLIFO[est.tipo];
+  $('t-estado').textContent = TEXTO_ESTADO[est.tipo];
+  $('t-dia').textContent = est.diaCiclo ? `Día ${est.diaCiclo} del ciclo` : '';
+  $('t-detalle').textContent = est.tipo === 'alto' ? 'Los días 8 a 19 del ciclo tienen riesgo alto.'
+    : est.tipo === 'bajo' ? 'Fuera de los días 8 a 19 del ciclo.'
+    : est.tipo === 'retraso' ? 'Pasaron más de 32 días desde tu última regla. Considera una prueba de embarazo.'
+    : MOTIVO[ev.motivo] || '';
+  // El retraso se muestra aunque el método no aplique: se explica el motivo debajo.
+  $('t-motivo').textContent = est.tipo === 'retraso' && !ev.aplica ? 'El método no aplica ahora. ' + (MOTIVO[ev.motivo] || '') : '';
+  const av = $('hoy-aviso');
+  av.hidden = ev.aviso !== 'un-ciclo-fuera';
+  av.textContent = av.hidden ? '' : AVISO_CICLO;
+  const ul = $('proximos');
+  ul.replaceChildren();
+  for (const d of ciclo.proximos(datos, hoy, 8).slice(1)) {
+    const li = el('li', 'estado-' + d.tipo);
+    li.append(el('span', 'glifo-s', GLIFO[d.tipo]), el('span', 'dia-nombre', fmtCorta(d.fecha)), el('span', 'dia-estado', CORTO[d.tipo]));
+    li.firstChild.setAttribute('aria-hidden', 'true');
+    ul.append(li);
+  }
+}
+
+function renderCalendario() {
+  const { datos, hoy } = state;
+  const [y, m] = state.mes.split('-').map(Number);
+  const titulo = mayus(new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString('es', { month: 'long', year: 'numeric', timeZone: 'UTC' }));
+  $('mes-titulo').textContent = titulo;
+  $('cal-caption').textContent = `${titulo}: días con su estado`;
+  const desfase = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7;
+  const dias = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const limite = ciclo.sumarDias(hoy, 7);
+  const tb = $('cal-cuerpo');
+  tb.replaceChildren();
+  let tr = null;
+  for (let i = 0; i < Math.ceil((desfase + dias) / 7) * 7; i++) {
+    if (i % 7 === 0) { tr = el('tr'); tb.append(tr); }
+    const d = i - desfase + 1;
+    const td = el('td');
+    if (d >= 1 && d <= dias) {
+      const iso = `${y}-${pad(m)}-${pad(d)}`;
+      td.append(el('span', 'n', String(d)));
+      let tipo = null;
+      let marca = null;
+      if (datos.inicios.includes(iso)) { tipo = 'inicio'; marca = 'Regla'; }
+      else if (iso <= limite && datos.inicios.length && iso >= datos.inicios[0]) {
+        const t = ciclo.estadoDia(datos, iso, hoy).tipo;
+        if (t === 'alto' || t === 'bajo' || t === 'retraso') { tipo = t; marca = mayus(t); }
+      }
+      if (tipo) {
+        td.classList.add(tipo);
+        const mc = el('span', 'marca-c');
+        if (tipo === 'alto' || tipo === 'bajo') mc.append(el('span', 'sr', 'Riesgo '));
+        mc.append(marca);
+        td.append(mc);
+      }
+      if (iso === hoy) { td.classList.add('hoy'); td.setAttribute('aria-current', 'date'); }
+    } else td.classList.add('vacio');
+    tr.append(td);
+  }
+  renderInicios();
+}
+
+function renderInicios() {
+  const ul = $('lista-inicios');
+  ul.replaceChildren();
+  const duraciones = new Map(ciclo.ciclos(state.datos.inicios).map((c) => [c.inicio, c]));
+  const lista = [...state.datos.inicios].reverse();
+  $('sin-inicios').hidden = lista.length > 0;
+  for (const iso of lista) {
+    const li = el('li');
+    const texto = el('span', 'ini-texto');
+    texto.append(el('span', 'ini-fecha', mayus(fmtLarga(iso))));
+    const c = duraciones.get(iso);
+    if (c) texto.append(el('span', 'ini-ciclo', c.enRango ? `Ciclo de ${c.duracion} días` : `Ciclo de ${c.duracion} días (fuera de 26 a 32)`));
+    const b = el('button', 'btn sec', 'Borrar');
+    b.type = 'button';
+    b.setAttribute('aria-label', 'Borrar inicio del ' + fmtLarga(iso));
+    b.addEventListener('click', () => borrarInicio(iso));
+    li.append(texto, b);
+    ul.append(li);
+  }
+}
+
+function renderTodo() {
+  renderHoy();
+  renderCalendario();
+  pintarPerfil($('aj-perfil'), 'aj', state.datos.perfil);
+  $('fecha-regla').max = state.hoy;
+  $('dia-fecha').max = state.hoy;
+}
+
+function limpiarPantallas() {
+  for (const id of ['proximos', 'cal-cuerpo', 'lista-inicios', 'q-perfil', 'aj-perfil']) $(id).replaceChildren();
+  for (const id of ['hoy-fecha', 't-estado', 't-dia', 't-detalle', 't-motivo', 't-glifo', 'hoy-aviso', 'mes-titulo', 'cal-caption', 'q-error', 'aj-error', 'dia-error', 'imp-error', 'exp-error', 'conf-error']) $(id).textContent = '';
+  limpiarInvalidos();
+  $('tarjeta').className = 'tarjeta';
+  $('hoy-aviso').hidden = true;
+  for (const id of ['fecha-regla', 'dia-fecha', 'pin1', 'pin2', 'imp-frase', 'imp-archivo', 'exp-frase1', 'exp-frase2', 'conf-campo']) $(id).value = '';
+  for (const d of document.querySelectorAll('dialog')) if (d.open) d.close('');
+}
+
+// ---- Acciones ----
+const fueraDeRango = (d) => d < ciclo.MIN_CICLO || d > ciclo.MAX_CICLO;
+
+// Duraciones de los ciclos que el inicio `iso` cierra (el anterior) o parte (el siguiente, si se insertó en medio).
+function ciclosQueToca(inicios, iso) {
+  const i = inicios.indexOf(iso);
+  const d = [];
+  if (i > 0) d.push(ciclo.diasEntre(inicios[i - 1], iso));
+  if (i < inicios.length - 1) d.push(ciclo.diasEntre(iso, inicios[i + 1]));
+  return d;
+}
+
+// Devuelve { error } o { pregunta: null | { falto } }; quien llama abre la pregunta cuando su diálogo ya cerró.
+async function registrarInicio(iso) {
+  const { datos, hoy } = state;
+  if (!almacen.fechaReal(iso) || iso > hoy) return { error: 'Elige una fecha que no sea futura.' };
+  if (datos.inicios.includes(iso)) return { error: 'Ya anotaste ese día.' };
+  if (datos.inicios.length >= almacen.MAX_INICIOS) return { error: 'Hay demasiados registros. Borra los más antiguos.' };
+  const inicios = [...datos.inicios, iso].sort();
+  if (!(await persistir({ ...datos, inicios }))) return { error: 'No se pudo guardar. Intenta de nuevo.' };
+  renderTodo();
+  const duraciones = ciclosQueToca(inicios, iso);
+  const falto = duraciones.some((d) => d > ciclo.MAX_CICLO);
+  const preguntar = !state.datos.perfil.excluido && duraciones.some(fueraDeRango);
+  let texto = `Anotado: la regla empezó el ${fmtLarga(iso)}.`;
+  if (falto && !preguntar) texto += ' ¿Te faltó anotar una regla? Si es así, agrégala en el calendario.';
+  texto += ` Hoy: ${TEXTO_ESTADO[ciclo.estadoDia(state.datos, state.hoy, state.hoy).tipo]}.`;
+  if (ciclo.evaluar(state.datos, state.hoy).aviso === 'un-ciclo-fuera') texto += ' ' + AVISO_CICLO;
+  msg(texto);
+  return { pregunta: preguntar ? { falto } : null };
+}
+
+// Pregunta si hubo parto, lactancia o anticonceptivo hormonal; al cerrar el foco vuelve a `origen`.
+function preguntarExcluido({ falto }, origen) {
+  const d = $('dlg-excluido');
+  $('exc-falto').hidden = !falto;
+  const fin = async () => {
+    d.removeEventListener('close', fin);
+    if (d.returnValue === 'si' && state.datos && await persistir({ ...state.datos, perfil: { ...state.datos.perfil, excluido: true } })) {
+      renderTodo();
+      msg(`Respuesta guardada. Hoy: ${TEXTO_ESTADO[ciclo.estadoDia(state.datos, state.hoy, state.hoy).tipo]}.`);
+    }
+    if (state.datos) origen.focus();
+  };
+  d.addEventListener('close', fin);
+  d.returnValue = '';
+  d.showModal();
+  $('exc-titulo').focus();
+}
+
+async function borrarInicio(iso) {
+  const ok = await confirmar({
+    titulo: '¿Borrar este inicio?',
+    texto: `Se quitará el inicio del ${fmtLarga(iso)}. Los días del calendario se recalculan.`,
+    ok: 'Borrar',
+  });
+  if (!ok) return;
+  if (await persistir({ ...state.datos, inicios: state.datos.inicios.filter((f) => f !== iso) })) {
+    renderTodo();
+    msg('Inicio borrado.');
+    $('h-inicios').focus();
+  }
+}
+
+function confirmar({ titulo, texto, ok, escribir }) {
+  const d = $('dlg-confirmar');
+  $('conf-titulo').textContent = titulo;
+  $('conf-texto').textContent = texto;
+  $('conf-ok').textContent = ok;
+  $('conf-fila').hidden = !escribir;
+  $('conf-campo').value = '';
+  $('conf-error').textContent = '';
+  $('conf-campo').removeAttribute('aria-invalid');
+  confirmarTexto = escribir || '';
+  if (escribir) $('conf-etiqueta').textContent = `Escribe ${escribir} para continuar`;
+  return new Promise((res) => {
+    const fin = () => { d.removeEventListener('close', fin); res(d.returnValue === 'ok'); };
+    d.addEventListener('close', fin);
+    d.returnValue = '';
+    d.showModal();
+  });
+}
+
+// ---- Bloqueo ----
+let intentos = { n: 0, hasta: 0 };
+// Se relee en cada envío: otra pestaña pudo sumar intentos o desbloquear.
+function cargarIntentos() {
+  try {
+    const j = JSON.parse(ls('get', LS_INTENTOS));
+    if (j && Number.isFinite(j.n) && Number.isFinite(j.hasta)) intentos = { n: j.n, hasta: j.hasta };
+  } catch { /* sin contador guardado */ }
+}
+cargarIntentos();
+let cuenta = null;
+
+const restanteMs = () => Math.min(Math.max(intentos.hasta - Date.now(), 0), 3600 * 1000);
+
+function guardarIntentos() {
+  if (intentos.n) ls('set', LS_INTENTOS, JSON.stringify(intentos)); else ls('del', LS_INTENTOS);
+}
+
+function actualizarEspera() {
+  const r = restanteMs();
+  const p = $('bloqueo-espera');
+  p.hidden = r <= 0;
+  $('btn-abrir').disabled = r > 0;
+  if (r > 0) p.textContent = `Faltan ${Math.ceil(r / 1000)} s para volver a intentar.`;
+  else if (cuenta) { clearInterval(cuenta); cuenta = null; p.textContent = ''; }
+}
+
+function iniciarCuenta() {
+  actualizarEspera();
+  if (!cuenta && restanteMs() > 0) cuenta = setInterval(actualizarEspera, 1000);
+}
+
+function bloquear() {
+  almacen.cerrar();
+  state.datos = null;
+  limpiarPantallas();
+  $('pin-bloqueo').value = '';
+  $('bloqueo-error').textContent = '';
+  mostrar('bloqueo');
+  iniciarCuenta();
+}
+
+function entrar() {
+  state.hoy = ciclo.hoyISO();
+  state.mes = state.hoy.slice(0, 7);
+  if (!state.datos.inicios.length) {
+    pintarPerfil($('q-perfil'), 'q', null); // ninguna respuesta marcada de antemano
+    $('fecha-regla').max = state.hoy;
+    mostrar('preguntas');
+  } else {
+    renderTodo();
+    mostrar('hoy');
+  }
+}
+
+function refrescarDia() {
+  if (!state.datos || ciclo.hoyISO() === state.hoy) return;
+  state.hoy = ciclo.hoyISO();
+  renderTodo();
+}
+
+// ---- Eventos ----
+$('btn-entendido').addEventListener('click', () => { ls('set', LS_VISTO, '1'); mostrar('pin'); });
+
+$('form-pin').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const err = $('pin-error');
+  const a = $('pin1').value;
+  err.textContent = '';
+  if (!RE_PIN.test(a)) { fallo($('pin1'), err, 'El PIN debe tener solo números, de 6 a 8 dígitos.'); return; }
+  if (a !== $('pin2').value) { fallo($('pin2'), err, 'Los dos PIN no coinciden.'); return; }
+  const vacio = { v: 1, inicios: [], perfil: { ciclosEnRango: 'nose', excluido: false } };
+  try { await almacen.crear(a, vacio); } catch (ex) {
+    $('pin1').value = ''; $('pin2').value = '';
+    if (ex && ex.message === 'Ya hay datos') { mostrar('bloqueo'); iniciarCuenta(); return; }
+    err.textContent = 'No se pudo guardar en este navegador.';
+    return;
+  }
+  $('pin1').value = ''; $('pin2').value = '';
+  try { navigator.storage?.persist?.()?.catch(() => {}); } catch { /* sin almacenamiento persistente: no pasa nada */ }
+  state.datos = vacio;
+  entrar();
+});
+
+$('form-preguntas').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const err = $('q-error');
+  const f = $('fecha-regla').value;
+  const perfil = leerPerfil($('q-perfil'), 'q');
+  if (!almacen.fechaReal(f) || f > state.hoy) { fallo($('fecha-regla'), err, 'Elige la fecha en que empezó tu última regla (no puede ser futura).'); return; }
+  if (!perfil) { fallo(primerSinResponder($('q-perfil'), 'q'), err, 'Responde las dos preguntas.'); return; }
+  err.textContent = '';
+  if (await persistir({ ...state.datos, inicios: [f], perfil })) { renderTodo(); mostrar('hoy'); }
+});
+
+$('form-bloqueo').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const err = $('bloqueo-error');
+  err.textContent = '';
+  cargarIntentos();
+  if (restanteMs() > 0) { iniciarCuenta(); return; }
+  const pin = $('pin-bloqueo').value;
+  if (!RE_PIN.test(pin)) { fallo($('pin-bloqueo'), err, 'El PIN tiene de 6 a 8 dígitos.'); return; }
+  $('btn-abrir').disabled = true;
+  try {
+    state.datos = await almacen.abrir(pin);
+    intentos = { n: 0, hasta: 0 };
+    guardarIntentos();
+    $('pin-bloqueo').value = '';
+    entrar();
+  } catch (ex) {
+    $('pin-bloqueo').value = '';
+    let texto = 'No se pudieron abrir los datos.';
+    if (ex && ex.message === almacen.ERR_PIN) {
+      cargarIntentos(); // por si otra pestaña falló mientras tanto
+      intentos.n += 1;
+      const w = almacen.esperaMs(intentos.n);
+      intentos.hasta = w ? Date.now() + w : 0;
+      guardarIntentos();
+      texto = w ? `Demasiados intentos. Espera ${Math.ceil(w / 1000)} s.` : 'PIN incorrecto.';
+    }
+    fallo($('pin-bloqueo'), err, texto);
+    iniciarCuenta();
+  } finally {
+    if (restanteMs() <= 0) $('btn-abrir').disabled = false;
+  }
+});
+
+$('btn-olvide').addEventListener('click', () => borrarTodo('Si olvidaste el PIN, la única salida es borrar todo y empezar de nuevo. Los datos no se pueden recuperar.'));
+
+$('btn-hoy').addEventListener('click', async () => {
+  refrescarDia(); // tras la medianoche, state.hoy puede ser el día anterior
+  const r = await registrarInicio(state.hoy);
+  if (!state.datos) return;
+  if (r.error) msg(r.error);
+  else if (r.pregunta) preguntarExcluido(r.pregunta, $('btn-hoy'));
+});
+
+$('btn-otro').addEventListener('click', () => {
+  refrescarDia();
+  $('dia-fecha').max = state.hoy;
+  $('dia-fecha').value = '';
+  $('dia-error').textContent = '';
+  limpiarInvalidos();
+  $('dlg-dia').showModal();
+});
+$('dia-cancelar').addEventListener('click', () => $('dlg-dia').close(''));
+$('dia-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  refrescarDia();
+  const r = await registrarInicio($('dia-fecha').value);
+  if (r.error) { if (state.datos) fallo($('dia-fecha'), $('dia-error'), r.error); return; }
+  $('dlg-dia').close('ok');
+  if (r.pregunta && state.datos) preguntarExcluido(r.pregunta, $('btn-otro'));
+});
+
+$('exc-si').addEventListener('click', () => $('dlg-excluido').close('si'));
+$('exc-no').addEventListener('click', () => $('dlg-excluido').close('no'));
+
+$('mes-ant').addEventListener('click', () => cambiarMes(-1));
+$('mes-sig').addEventListener('click', () => cambiarMes(1));
+function cambiarMes(n) {
+  const [y, m] = state.mes.split('-').map(Number);
+  const d = new Date(Date.UTC(y, m - 1 + n, 1));
+  state.mes = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}`;
+  renderCalendario();
+}
+
+for (const b of document.querySelectorAll('#nav button')) b.addEventListener('click', () => mostrar(b.dataset.ir));
+
+$('form-ajustes').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const err = $('aj-error');
+  const perfil = leerPerfil($('aj-perfil'), 'aj');
+  err.textContent = '';
+  if (!perfil) { fallo(primerSinResponder($('aj-perfil'), 'aj'), err, 'Responde las dos preguntas.'); return; }
+  if (await persistir({ ...state.datos, perfil })) { renderTodo(); msg('Respuestas guardadas.'); }
+});
+
+// Casilla "Mostrar la frase": alterna el tipo de los campos de frase del diálogo.
+function verFrase(casilla, campos) {
+  $(casilla).addEventListener('change', (e) => { for (const c of campos) $(c).type = e.target.checked ? 'text' : 'password'; });
+}
+// Al cerrar, las frases no se quedan en los campos y el foco vuelve al botón que abrió el diálogo.
+function alCerrar(dlg, campos, casilla, origen) {
+  $(dlg).addEventListener('close', () => {
+    for (const c of campos) { $(c).value = ''; $(c).type = 'password'; }
+    $(casilla).checked = false;
+    if (state.datos) $(origen).focus();
+  });
+}
+verFrase('exp-ver', ['exp-frase1', 'exp-frase2']);
+verFrase('imp-ver', ['imp-frase']);
+alCerrar('dlg-exportar', ['exp-frase1', 'exp-frase2'], 'exp-ver', 'btn-exportar');
+alCerrar('dlg-importar', ['imp-frase'], 'imp-ver', 'btn-importar');
+
+$('btn-exportar').addEventListener('click', () => {
+  $('exp-error').textContent = '';
+  limpiarInvalidos();
+  $('dlg-exportar').showModal();
+});
+$('exp-cancelar').addEventListener('click', () => $('dlg-exportar').close(''));
+$('exp-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const err = $('exp-error');
+  const f1 = $('exp-frase1').value;
+  err.textContent = '';
+  if (!almacen.validarFrase(f1)) { fallo($('exp-frase1'), err, 'La frase debe tener entre 10 y 200 caracteres.'); return; }
+  if (f1 !== $('exp-frase2').value) { fallo($('exp-frase2'), err, 'Las dos frases no coinciden.'); return; }
+  let blob;
+  try { blob = await almacen.exportarBlob(state.datos, f1); } catch { fallo($('exp-frase1'), err, 'No se pudo exportar la copia.'); return; }
+  const url = URL.createObjectURL(blob);
+  const a = el('a');
+  a.href = url;
+  a.download = `ritmo-copia-${state.hoy}.json`;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+  $('dlg-exportar').close('ok');
+  msgVisible('Copia exportada. Se abre con la frase que escribiste: no se puede recuperar si la olvidas.');
+});
+
+$('btn-importar').addEventListener('click', () => {
+  $('imp-archivo').value = ''; $('imp-frase').value = ''; $('imp-error').textContent = '';
+  limpiarInvalidos();
+  $('dlg-importar').showModal();
+});
+$('imp-cancelar').addEventListener('click', () => $('dlg-importar').close(''));
+$('imp-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const err = $('imp-error');
+  const file = $('imp-archivo').files[0];
+  const frase = $('imp-frase').value;
+  err.textContent = '';
+  if (!file) { fallo($('imp-archivo'), err, 'Elige el archivo de la copia.'); return; }
+  if (!frase) { fallo($('imp-frase'), err, 'Escribe la frase de la copia.'); return; }
+  const ok = await confirmar({
+    titulo: '¿Reemplazar tus datos?',
+    texto: 'Esto reemplaza tus datos actuales. Tu PIN sigue igual.',
+    ok: 'Reemplazar',
+  });
+  if (!ok || !state.datos) return;
+  let datos;
+  try {
+    datos = await almacen.importar(file, frase);
+  } catch (ex) {
+    const m = ex && ex.message;
+    if (m === almacen.ERR_FRASE) fallo($('imp-frase'), err, 'Frase incorrecta.');
+    else if (m === almacen.ERR_ARCHIVO) fallo($('imp-archivo'), err, 'Archivo no válido.');
+    else fallo($('imp-archivo'), err, 'No se pudo importar.');
+    return;
+  }
+  state.datos = datos;
+  limpiarPantallas(); // cierra el diálogo y vacía lo que había en pantalla
+  entrar();
+  if (datos.inicios.length) mostrar('ajustes'); // sin inicios, entrar ya llevó a las preguntas
+  msgVisible('Copia importada. Tu PIN sigue igual.');
+});
+
+$('btn-bloquear').addEventListener('click', bloquear);
+$('btn-borrar').addEventListener('click', () => borrarTodo('Se eliminan todos tus datos de este dispositivo. No se puede deshacer.'));
+
+async function borrarTodo(texto) {
+  const ok = await confirmar({ titulo: '¿Borrar todo?', texto, ok: 'Borrar todo', escribir: 'BORRAR' });
+  if (!ok) return;
+  try { await almacen.borrarTodo(); } catch { msgVisible('No se pudo borrar.'); return; }
+  state.datos = null;
+  intentos = { n: 0, hasta: 0 };
+  guardarIntentos();
+  ls('del', LS_VISTO);
+  limpiarPantallas();
+  mostrar('bienvenida');
+  msgVisible('Datos borrados.');
+}
+
+$('conf-cancelar').addEventListener('click', () => $('dlg-confirmar').close(''));
+$('conf-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  if (confirmarTexto && $('conf-campo').value.trim() !== confirmarTexto) {
+    fallo($('conf-campo'), $('conf-error'), `Escribe ${confirmarTexto} en mayúsculas.`);
+    return;
+  }
+  $('dlg-confirmar').close('ok');
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    state.ocultoDesde = Date.now();
+    clearTimeout(temporizadorOculto);
+    if (state.datos) temporizadorOculto = setTimeout(() => { if (state.datos) bloquear(); }, BLOQUEO_MS);
+    return;
+  }
+  clearTimeout(temporizadorOculto);
+  const desde = state.ocultoDesde;
+  state.ocultoDesde = null;
+  if (state.datos && desde && Date.now() - desde >= BLOQUEO_MS) bloquear();
+  else refrescarDia();
+});
+setInterval(() => { if (!document.hidden) refrescarDia(); }, 60000);
+
+// ---- Inicio ----
+async function iniciar() {
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
+  let hay;
+  try { hay = await almacen.existe(); } catch {
+    // Crear un PIN aquí podría pisar datos que sí existen y no se pueden leer.
+    mostrar('error');
+    return;
+  }
+  if (hay) { mostrar('bloqueo'); iniciarCuenta(); }
+  else mostrar(ls('get', LS_VISTO) ? 'pin' : 'bienvenida');
+}
+if (!enMarco) iniciar();
