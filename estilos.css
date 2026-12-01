@@ -11,6 +11,8 @@
   --neu-bg: #e7e6f0; --neu-tx: #2a2940; --neu-bd: #6b6987;
   --ini-bg: #f7e2eb; --ini-tx: #6b1238; --ini-bd: #a3245a;
   --danger: #a31515;
+  /* Banda añil de la cabecera: el texto claro encima y el rosa de la regla, medidos sobre ella (AA). */
+  --banda: var(--primary); --sobre-banda: #ffffff; --sobre-banda-2: #dddcf7; --rosa-banda: #f08db8;
   --display: ui-rounded, "SF Pro Rounded", "Segoe UI Variable Display", system-ui, sans-serif;
   accent-color: var(--primary);
   scrollbar-color: var(--muted) var(--bg);
@@ -25,6 +27,7 @@
     --neu-bg: #2a2946; --neu-tx: #e6e5f2; --neu-bd: #a3a1c2;
     --ini-bg: #45172e; --ini-tx: #ffd8e7; --ini-bd: #f08db8;
     --danger: #ff9b94;
+    --banda: #2a2870; --sobre-banda: #eeedf7; --sobre-banda-2: #cfcdf0;
   }
 }
 * { box-sizing: border-box; }
@@ -39,22 +42,36 @@ body {
 ::selection { background: var(--primary); color: var(--on-primary); }
 h1, h2 { font-family: var(--display); text-wrap: balance; }
 p, li { text-wrap: pretty; }
-.cab { padding: .75rem 1rem; padding-top: calc(.75rem + env(safe-area-inset-top)); border-bottom: 1px solid var(--line); background: var(--surface); }
+/* El logotipo se alinea con la columna de contenido (38rem) también en pantallas anchas. */
+.cab { padding: .75rem 1rem; padding-top: calc(.75rem + env(safe-area-inset-top)); padding-inline: max(1rem, calc((100% - 38rem) / 2 + 1rem)); background: var(--banda); color: var(--sobre-banda); }
 /* La marca: el logotipo "ritmo" (punto de la i = cuenta del día 1, la o = collar). */
-.marca { display: block; height: 2.75rem; width: auto; color: var(--primary); }
-.marca-punto { fill: var(--ini-bd); }
+.marca { display: block; height: 2.75rem; width: auto; color: var(--sobre-banda); }
+.marca-punto { fill: var(--rosa-banda); }
+/* Título de cada pantalla sobre añil, a todo el ancho (la sombra y el recorte lo extienden a los lados) y pegado a la cabecera. */
+.banda-t { margin: calc(-1rem - 1px) 0 0; padding: calc(.25rem + 1px) 0 1.25rem; /* 1px de solape: evita una costura con la cabecera */ background: var(--banda); color: var(--sobre-banda); box-shadow: 0 0 0 100vmax var(--banda); clip-path: inset(0 -100vmax); }
+.banda-t h1 { margin: 0; }
+.banda-t h1:focus-visible { outline-color: var(--sobre-banda); }
+.banda-t .fecha { color: var(--sobre-banda-2); margin: .25rem 0 0; }
+/* Hoy: banda alta; la tarjeta del collar se monta sobre su borde inferior. */
+.banda-t.alta { padding-bottom: 4.25rem; }
+.banda-t.alta h1 { font-size: 2rem; padding-top: .5rem; }
+.banda-t.centro { padding: .5rem 0 1.5rem; }
+.banda-t.centro .collar { width: min(13rem, 62vw); margin: 0 auto; }
 main, .barra-msg { max-width: 38rem; margin: 0 auto; padding: 0 1rem; }
 main { padding-top: 1rem; padding-bottom: 1rem; }
 .barra-msg { display: block; margin-top: .75rem; padding: .75rem 1rem; border: 2px solid var(--ini-bd); background: var(--ini-bg); color: var(--ini-tx); border-radius: .75rem; width: calc(100% - 2rem); }
 /* Las regiones vivas deben existir vacías: no se ocultan con display:none. */
 .barra-msg:empty { padding: 0; margin: 0; border: 0; }
+/* Con mensaje, la banda añil sigue detrás del aviso en vez de partirse con una franja lila. */
+.barra-msg:not(:empty) { box-shadow: 0 0 0 100vmax var(--banda); clip-path: inset(-1rem -100vmax 0); }
 h1 { font-size: 1.6rem; line-height: 1.2; margin: .5rem 0 1rem; }
 h2 { font-size: 1.2rem; line-height: 1.3; margin: 1.75rem 0 .5rem; }
 h1:focus { outline: none; }
 h1:focus-visible, h2:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
 p { margin: .5rem 0; }
-.puntos { padding-left: 1.25rem; margin: 1rem 0 1.5rem; }
-.puntos li { margin: .5rem 0; }
+.puntos { list-style: none; padding: 0; margin: 1rem 0 1.5rem; }
+.puntos li { position: relative; padding-left: 1.5rem; margin: .75rem 0; }
+.puntos li::before { content: ""; position: absolute; left: .2rem; top: .5em; width: .7rem; height: .7rem; border-radius: 50%; --c: var(--primary); background: var(--c); background: var(--clay); }
 .ayuda, .nota, .fecha { color: var(--muted); }
 .nota { font-size: .9rem; margin-top: 1rem; }
 .fecha { margin: 0 0 .75rem; }
@@ -110,8 +127,11 @@ legend { font-weight: 700; padding: 0 .25rem; }
 label.opcion { display: flex; align-items: center; gap: .75rem; min-height: 48px; font-weight: 400; margin: 0; cursor: pointer; }
 input[type=radio], input[type=checkbox] { width: 1.5rem; height: 1.5rem; accent-color: var(--primary); flex: none; }
 
-.tarjeta { text-align: center; padding: 1.25rem 1rem 1.5rem; border: 3px solid var(--neu-bd); border-radius: 1.5rem; background: var(--neu-bg); color: var(--neu-tx); margin: .5rem 0 1rem; }
-.tarjeta h2 { font-size: 1.7rem; margin: .25rem 0; }
+.tarjeta { position: relative; text-align: center; padding: 1.25rem 1rem 1.5rem; border: 3px solid var(--neu-bd); border-radius: 1.5rem; background: var(--neu-bg); color: var(--neu-tx); margin: .5rem 0 1rem; }
+.banda-t.alta + .tarjeta { margin-top: -3.5rem; }
+.tarjeta h2 { font-size: 1.55rem; margin: .25rem 0; }
+/* En la tarjeta el collar es algo menor, para que "Me vino hoy" quede en la primera pantalla del teléfono. */
+.tarjeta .collar { width: min(12rem, 56vw); }
 
 /* El collar: 32 cuentas, una por día. Las de la ventana de riesgo alto son más grandes; la de hoy, la mayor.
    Las cuentas ya pasadas van rellenas (con volumen de arcilla) y las que faltan, huecas. */
@@ -122,11 +142,11 @@ input[type=radio], input[type=checkbox] { width: 1.5rem; height: 1.5rem; accent-
 .cuenta.alto { stroke: var(--alto-bd); }
 .cuenta.bajo { stroke: var(--bajo-bd); }
 .cuenta.pasada, .cuenta.hoy { fill: currentColor; }
-/* Color plano primero (respaldo), después el degradado de arcilla. */
-.cuenta.regla.pasada, .cuenta.regla.hoy { fill: var(--ini-bd); fill: url(#arcilla-regla); }
-.cuenta.alto.pasada, .cuenta.alto.hoy { fill: var(--alto-bd); fill: url(#arcilla-alto); }
-.cuenta.bajo.pasada, .cuenta.bajo.hoy { fill: var(--bajo-bd); fill: url(#arcilla-bajo); }
-.cuenta.apagada.pasada, .cuenta.apagada.hoy { fill: var(--neu-bd); fill: url(#arcilla-apagada); }
+/* Color plano de respaldo; el degradado de arcilla lo pone collar.js con ids propios de cada collar. */
+.cuenta.regla.pasada, .cuenta.regla.hoy { fill: var(--ini-bd); }
+.cuenta.alto.pasada, .cuenta.alto.hoy { fill: var(--alto-bd); }
+.cuenta.bajo.pasada, .cuenta.bajo.hoy { fill: var(--bajo-bd); }
+.cuenta.apagada.pasada, .cuenta.apagada.hoy { fill: var(--neu-bd); }
 .p-regla { --c: var(--ini-bd); } .p-alto { --c: var(--alto-bd); } .p-bajo { --c: var(--bajo-bd); } .p-apagada { --c: var(--neu-bd); }
 stop.luz, stop.base, stop.sombra { stop-color: var(--c); }
 stop.luz { stop-color: color-mix(in oklch, var(--c), white 45%); }
@@ -135,45 +155,51 @@ stop.sombra { stop-color: color-mix(in oklch, var(--c), black 28%); }
 .cuenta.hoy { stroke: var(--text); stroke-width: 3; }
 .collar-n { font-family: var(--display); font-size: 56px; font-weight: 700; fill: currentColor; text-anchor: middle; }
 .collar-dia { font-size: 15px; font-weight: 600; fill: currentColor; text-anchor: middle; }
-.tarjeta.estado-alto, .lista-dias li.estado-alto { background: var(--alto-bg); color: var(--alto-tx); border-color: var(--alto-bd); }
-.tarjeta.estado-bajo, .lista-dias li.estado-bajo { background: var(--bajo-bg); color: var(--bajo-tx); border-color: var(--bajo-bd); }
-.tarjeta.estado-retraso, .lista-dias li.estado-retraso { background: var(--ret-bg); color: var(--ret-tx); border-color: var(--ret-bd); }
+.tarjeta.estado-alto { background: var(--alto-bg); color: var(--alto-tx); border-color: var(--alto-bd); }
+.tarjeta.estado-bajo { background: var(--bajo-bg); color: var(--bajo-tx); border-color: var(--bajo-bd); }
+.tarjeta.estado-retraso { background: var(--ret-bg); color: var(--ret-tx); border-color: var(--ret-bd); }
 /* El detalle largo (retraso, motivos) se lee mejor en una columna estrecha. */
 .tarjeta p { max-width: 32ch; margin-inline: auto; }
 
-.lista-dias, .lista-inicios, .leyenda { list-style: none; margin: 0; padding: 0; }
-.lista-dias li { display: flex; align-items: center; gap: .75rem; min-height: 48px; padding: .4rem .9rem; margin: .4rem 0; border-radius: .75rem; background: var(--neu-bg); color: var(--neu-tx); }
-/* Cada día lleva su cuenta, la misma del collar: alto grande y rellena, bajo chica, retraso anillo. */
-.lista-dias .glifo-s { flex: none; width: .7rem; height: .7rem; border-radius: 50%; border: 2px solid var(--neu-bd); }
-.lista-dias li.estado-alto .glifo-s { width: .95rem; height: .95rem; background: var(--alto-bd); border-color: var(--alto-bd); }
-.lista-dias li.estado-bajo .glifo-s { background: var(--bajo-bd); border-color: var(--bajo-bd); }
-.lista-dias li.estado-retraso .glifo-s { width: .95rem; height: .95rem; border-width: 3px; border-color: var(--ret-bd); }
-.lista-dias .dia-nombre { flex: 1; }
-.lista-dias .dia-estado { font-weight: 700; }
+.lista-inicios, .leyenda { list-style: none; margin: 0; padding: 0; }
+
+/* Las cuentas del collar, en HTML: alto grande y rellena, bajo chica y rellena, retraso anillo grueso,
+   regla rosa, sin datos hueca. Las rellenas llevan el mismo volumen de arcilla. */
+.cu-caja { display: inline-flex; align-items: center; justify-content: center; width: 1.5rem; height: 1.5rem; flex: none; }
+.cu { --clay: radial-gradient(circle at 35% 30%, color-mix(in oklch, var(--c), white 45%), var(--c) 55%, color-mix(in oklch, var(--c), black 28%));
+  display: block; border-radius: 50%; width: .8rem; height: .8rem; border: 2px solid var(--c); --c: var(--neu-bd); }
+.cu.alto { --c: var(--alto-bd); width: 1.25rem; height: 1.25rem; background: var(--c); background: var(--clay); }
+.cu.bajo { --c: var(--bajo-bd); width: .6rem; height: .6rem; background: var(--c); background: var(--clay); }
+.cu.retraso { --c: var(--ret-bd); width: 1.15rem; height: 1.15rem; border-width: .3rem; }
+.cu.inicio { --c: var(--ini-bd); width: .95rem; height: .95rem; background: var(--c); background: var(--clay); }
+.puntos li::before { --clay: radial-gradient(circle at 35% 30%, color-mix(in oklch, var(--c), white 45%), var(--c) 55%, color-mix(in oklch, var(--c), black 28%)); }
+
+/* Tira de semana: 7 columnas con letra, número y cuenta. */
+.tira { list-style: none; margin: .5rem 0 0; padding: .5rem .25rem; display: grid; grid-template-columns: repeat(7, 1fr); gap: .25rem; text-align: center;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 1.25rem; }
+.tira li { position: relative; display: flex; flex-direction: column; align-items: center; gap: .1rem; }
+.t-letra { font-size: .8rem; font-weight: 600; text-transform: uppercase; color: var(--muted); }
+.t-num { font-family: var(--display); font-size: 1.15rem; font-weight: 700; }
+.resumen { margin: .5rem 0 0; font-weight: 600; }
 
 .mes-nav { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
 .mes-nav h2 { margin: 0; flex: 1; text-align: center; }
 .cal { width: 100%; table-layout: fixed; border-collapse: collapse; margin: 1rem 0; }
 .cal th { font-size: .8rem; font-weight: 600; color: var(--muted); padding: .25rem 0; }
-.cal td { height: 3.5rem; padding: 2px; text-align: center; vertical-align: top; border: 1px solid var(--line); }
+.cal td { position: relative; height: 4rem; padding: 4px 2px; text-align: center; vertical-align: top; border: 0; border-bottom: 1px solid var(--line); }
 .cal td.vacio { border-color: transparent; }
-.cal .n { display: block; font-weight: 600; }
-.cal .marca-c { display: block; font-size: .7rem; font-weight: 700; line-height: 1.2; overflow-wrap: anywhere; }
-.cal td.alto, .muestra.alto { background: var(--alto-bg); color: var(--alto-tx); }
-.cal td.bajo, .muestra.bajo { background: var(--bajo-bg); color: var(--bajo-tx); }
-.cal td.retraso, .muestra.retraso { background: var(--ret-bg); color: var(--ret-tx); }
-.cal td.inicio, .muestra.inicio { background: var(--ini-bg); color: var(--ini-tx); }
-.cal td.hoy { outline: 3px solid var(--text); outline-offset: -3px; }
-.leyenda { display: flex; flex-wrap: wrap; gap: .5rem 1rem; }
-.leyenda li { display: flex; align-items: center; gap: .4rem; font-size: .9rem; }
-.muestra { display: inline-block; min-width: 3.5rem; text-align: center; padding: .1rem .4rem; border-radius: .5rem; font-size: .8rem; font-weight: 700; border: 1px solid var(--line); }
+.cal .n { display: block; width: 1.9rem; height: 1.9rem; line-height: calc(1.9rem - 4px); margin: 0 auto; border: 2px solid transparent; border-radius: 50%; font-weight: 600; }
+.cal td.hoy .n { border-color: var(--primary); }
+.cal .cu-caja { width: 100%; height: 1.5rem; }
+.leyenda { display: flex; flex-wrap: wrap; gap: .25rem 1rem; }
+.leyenda li { display: flex; align-items: center; gap: .25rem; font-size: .9rem; }
 .lista-inicios li { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .5rem 0; border-bottom: 1px solid var(--line); }
 .ini-texto { display: flex; flex-direction: column; }
 .ini-ciclo { color: var(--muted); font-size: .9rem; }
 
 /* En pantallas anchas las pestañas quedan alineadas con la columna de contenido (38rem). */
 .nav { position: fixed; left: 0; right: 0; bottom: 0; display: flex; background: var(--surface); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); padding-inline: max(0px, calc((100% - 38rem) / 2)); }
-.nav button { flex: 1; min-height: 56px; font: inherit; font-weight: 600; background: transparent; color: var(--muted); border: 0; border-top: 4px solid transparent; cursor: pointer; }
+.nav button { flex: 1; min-height: 60px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font: inherit; font-size: .8rem; font-weight: 600; background: transparent; color: var(--muted); border: 0; border-top: 4px solid transparent; cursor: pointer; }
 .nav button[aria-current=page] { color: var(--primary); border-top-color: var(--primary); }
 .nav button:focus-visible { outline-offset: -4px; }
 
@@ -194,3 +220,7 @@ dialog h1:focus { outline: none; }
 }
 .tarjeta #t-motivo:empty { display: none; }
 .nota-ventana { font-size: .9rem; margin: .5rem auto 0; }
+
+/* Un solo momento de movimiento: al abrir Hoy las cuentas del collar aparecen en orden (unos 300 ms en total). */
+@keyframes entra { from { opacity: 0; transform: scale(.6); } }
+.collar.entra .cuenta { transform-box: fill-box; transform-origin: center; animation: entra 150ms cubic-bezier(.23, 1, .32, 1) both; animation-delay: calc(var(--i) * 5ms); }

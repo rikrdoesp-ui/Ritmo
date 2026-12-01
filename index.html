@@ -6,8 +6,8 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Ritmo</title>
 <meta name="description" content="Días de riesgo alto y bajo de embarazo según tu ciclo. Sin cuenta y sin conexión.">
-<meta name="theme-color" content="#f1f0f6" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#14142a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#3a3896" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#2a2870" media="(prefers-color-scheme: dark)">
 <meta name="color-scheme" content="light dark">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/svg+xml" href="icon.svg">
@@ -24,6 +24,7 @@
 <main id="contenido" tabindex="-1">
 
 <section id="p-bienvenida" hidden aria-labelledby="h-bienvenida">
+  <div class="banda-t centro"><div id="b-collar"></div></div>
   <h1 id="h-bienvenida" tabindex="-1">Bienvenida a Ritmo</h1>
   <p>Ritmo te muestra qué días tienes riesgo alto o bajo de embarazo según el calendario de tu ciclo.</p>
   <ul class="puntos">
@@ -90,8 +91,10 @@
 </section>
 
 <section id="p-hoy" hidden aria-labelledby="h-hoy">
-  <h1 id="h-hoy" tabindex="-1">Hoy</h1>
-  <p id="hoy-fecha" class="fecha"></p>
+  <div class="banda-t alta">
+    <h1 id="h-hoy" tabindex="-1">Hoy</h1>
+    <p id="hoy-fecha" class="fecha"></p>
+  </div>
   <div id="tarjeta" class="tarjeta">
     <div id="t-collar"></div>
     <h2 id="t-estado"></h2>
@@ -107,12 +110,13 @@
     <button id="btn-otro" type="button" class="btn sec">Fue otro día</button>
   </div>
   <h2>Próximos 7 días</h2>
-  <ul id="proximos" class="lista-dias"></ul>
+  <ol id="proximos" class="tira"></ol>
+  <p id="proximos-resumen" class="resumen" hidden></p>
   <p class="nota">Ritmo no protege de infecciones de transmisión sexual ni reemplaza a un profesional de salud.</p>
 </section>
 
 <section id="p-calendario" hidden aria-labelledby="h-cal">
-  <h1 id="h-cal" tabindex="-1">Calendario</h1>
+  <div class="banda-t"><h1 id="h-cal" tabindex="-1">Calendario</h1></div>
   <div class="mes-nav">
     <button id="mes-ant" type="button" class="btn sec icono" aria-label="Mes anterior">&#8249;</button>
     <h2 id="mes-titulo" aria-live="polite"></h2>
@@ -128,10 +132,10 @@
     <tbody id="cal-cuerpo"></tbody>
   </table>
   <ul class="leyenda">
-    <li><span class="muestra alto">Alto</span> riesgo alto</li>
-    <li><span class="muestra bajo">Bajo</span> riesgo bajo</li>
-    <li><span class="muestra retraso">Retraso</span> retraso</li>
-    <li><span class="muestra inicio">Regla</span> inicio de regla</li>
+    <li><span class="cu-caja" aria-hidden="true"><span class="cu alto"></span></span>riesgo alto</li>
+    <li><span class="cu-caja" aria-hidden="true"><span class="cu bajo"></span></span>riesgo bajo</li>
+    <li><span class="cu-caja" aria-hidden="true"><span class="cu retraso"></span></span>retraso</li>
+    <li><span class="cu-caja" aria-hidden="true"><span class="cu inicio"></span></span>inicio de regla</li>
   </ul>
   <p class="nota">Solo se muestran hasta 7 días hacia adelante. Después no hay predicción.</p>
   <h2 id="h-inicios" tabindex="-1">Inicios registrados</h2>
@@ -140,7 +144,7 @@
 </section>
 
 <section id="p-ajustes" hidden aria-labelledby="h-ajustes">
-  <h1 id="h-ajustes" tabindex="-1">Ajustes</h1>
+  <div class="banda-t"><h1 id="h-ajustes" tabindex="-1">Ajustes</h1></div>
 
   <h2>Tus respuestas</h2>
   <form id="form-ajustes" novalidate>
@@ -176,9 +180,9 @@
 </main>
 
 <nav id="nav" class="nav" aria-label="Principal" hidden>
-  <button type="button" data-ir="hoy">Hoy</button>
-  <button type="button" data-ir="calendario">Calendario</button>
-  <button type="button" data-ir="ajustes">Ajustes</button>
+  <button type="button" data-ir="hoy"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="20.5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="18.01" cy="18.01" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="20.5" r="1.6" fill="currentColor" stroke="none"/><circle cx="5.99" cy="18.01" r="1.6" fill="currentColor" stroke="none"/><circle cx="3.5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="5.99" cy="5.99" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="3.5" r="1.6" fill="currentColor" stroke="none"/><circle cx="18.01" cy="5.99" r="1.6" fill="currentColor" stroke="none"/></svg><span>Hoy</span></button>
+  <button type="button" data-ir="calendario"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="6" cy="6" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="6" r="1.6" fill="currentColor" stroke="none"/><circle cx="18" cy="6" r="1.6" fill="currentColor" stroke="none"/><circle cx="6" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="18" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="6" cy="18" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="18" r="1.6" fill="currentColor" stroke="none"/><circle cx="18" cy="18" r="1.6" fill="currentColor" stroke="none"/></svg><span>Calendario</span></button>
+  <button type="button" data-ir="ajustes"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M3 8h9M16 8h5M3 16h3M10 16h11"/><circle cx="14" cy="8" r="2"/><circle cx="8" cy="16" r="2"/></svg><span>Ajustes</span></button>
 </nav>
 
 <dialog id="dlg-confirmar" aria-labelledby="conf-titulo" aria-describedby="conf-texto">

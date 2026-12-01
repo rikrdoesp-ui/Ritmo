@@ -12,13 +12,16 @@ const svgEl = (tag, attrs) => {
 
 // diaCiclo: día de hoy en el ciclo (o null). activo: false pinta todas las cuentas en neutro.
 // ventana: { ini, fin } de riesgo alto (ciclo.ventana).
+let serie = 0; // cada collar numera sus degradados: con dos collares en la página, ids repetidos apuntan al oculto
+
 export function collar(diaCiclo, activo, ventana) {
+  const k = ++serie;
   const svg = svgEl('svg', { viewBox: '0 0 200 200', class: 'collar', 'aria-hidden': 'true', focusable: 'false' });
   // Arcilla: cada cuenta rellena tiene luz arriba a la izquierda y sombra abajo. Los colores de cada
   // parada los pone el CSS (clases p-<tipo>), así siguen la paleta y el modo oscuro.
   const defs = svgEl('defs', {});
   for (const t of ['regla', 'alto', 'bajo', 'apagada']) {
-    const g = svgEl('radialGradient', { id: 'arcilla-' + t, cx: '35%', cy: '30%', r: '75%' });
+    const g = svgEl('radialGradient', { id: `arcilla-${t}-${k}`, cx: '35%', cy: '30%', r: '75%' });
     for (const [offset, parte] of [['0%', 'luz'], ['55%', 'base'], ['100%', 'sombra']]) {
       g.append(svgEl('stop', { offset, class: `p-${t} ${parte}` }));
     }
@@ -30,12 +33,15 @@ export function collar(diaCiclo, activo, ventana) {
     const fertil = d >= ventana.ini && d <= ventana.fin;
     const tipo = !activo ? 'apagada' : d === 1 ? 'regla' : fertil ? 'alto' : 'bajo';
     const paso = diaCiclo == null ? '' : d < diaCiclo ? ' pasada' : d === diaCiclo ? ' hoy' : '';
-    svg.append(svgEl('circle', {
+    const cuenta = svgEl('circle', {
       cx: (100 + 84 * Math.cos(a)).toFixed(2),
       cy: (100 + 84 * Math.sin(a)).toFixed(2),
       r: d === diaCiclo ? 9 : fertil ? 6.5 : 4.5,
       class: `cuenta ${tipo}${paso}`,
-    }));
+    });
+    // El CSS pone el color plano; el degradado propio va por CSSOM (la CSP lo permite, el atributo style no).
+    if (paso) cuenta.style.setProperty('fill', `url(#arcilla-${tipo}-${k})`);
+    svg.append(cuenta);
   }
   if (diaCiclo != null) {
     svg.append(svgEl('text', { x: 100, y: 78, class: 'collar-dia' }));

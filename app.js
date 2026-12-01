@@ -135,6 +135,14 @@ const TEXTO_ESTADO = {
   'sin-datos': 'Faltan datos',
   'no-aplica': 'El método no aplica ahora',
 };
+// Una cuenta por estado (el CSS le da forma y tamaño); los lectores de pantalla no la leen.
+const cuentaEl = (tipo) => {
+  const caja = el('span', 'cu-caja');
+  caja.setAttribute('aria-hidden', 'true');
+  caja.append(el('span', 'cu ' + tipo));
+  return caja;
+};
+let collarAnimado = false; // el escalonado de las cuentas ocurre solo una vez por carga de página
 const CORTO = { alto: 'Riesgo alto', bajo: 'Riesgo bajo', retraso: 'Retraso', 'sin-datos': 'Faltan datos', 'no-aplica': 'No aplica' };
 const AVISO_CICLO = 'Uno de tus ciclos del último año duró fuera de 26 a 32 días. El método sigue aplicando, pero si pasa otra vez dejará de aplicar.';
 const MOTIVO = {
@@ -153,7 +161,17 @@ function renderHoy() {
   $('tarjeta').className = 'tarjeta estado-' + est.tipo;
   // En retraso el collar va en neutro: lo importante es el aviso, no la ventana de un ciclo ya pasado.
   const v = ciclo.ventana(datos, hoy);
-  $('t-collar').replaceChildren(collar(est.diaCiclo, est.tipo === 'alto' || est.tipo === 'bajo', v));
+  const svg = collar(est.diaCiclo, est.tipo === 'alto' || est.tipo === 'bajo', v);
+  if (!collarAnimado) {
+    collarAnimado = true;
+    svg.classList.add('entra');
+    const cuentas = svg.querySelectorAll('.cuenta');
+    // style.setProperty sí cabe en la CSP (style-src 'self' solo bloquea atributos style en el HTML).
+    cuentas.forEach((c, i) => c.style.setProperty('--i', i));
+    // Al terminar se quita la clase: ocultar y mostrar Hoy después no repite el movimiento.
+    cuentas[cuentas.length - 1].addEventListener('animationend', () => svg.classList.remove('entra'), { once: true });
+  }
+  $('t-collar').replaceChildren(svg);
   $('t-estado').textContent = TEXTO_ESTADO[est.tipo];
   $('t-dia').textContent = est.diaCiclo ? `Día ${est.diaCiclo} del ciclo` : '';
   $('t-detalle').textContent = est.tipo === 'alto' ? `Los días ${v.ini} a ${v.fin} del ciclo tienen riesgo alto.`
@@ -169,15 +187,26 @@ function renderHoy() {
   const av = $('hoy-aviso');
   av.hidden = ev.aviso !== 'un-ciclo-fuera';
   av.textContent = av.hidden ? '' : AVISO_CICLO;
-  const ul = $('proximos');
-  ul.replaceChildren();
-  for (const d of ciclo.proximos(datos, hoy, 8).slice(1)) {
-    const li = el('li', 'estado-' + d.tipo);
-    // La cuenta (.glifo-s) se dibuja con CSS, igual que en el collar; el estado va en texto.
-    li.append(el('span', 'glifo-s'), el('span', 'dia-nombre', fmtCorta(d.fecha)), el('span', 'dia-estado', CORTO[d.tipo]));
-    li.firstChild.setAttribute('aria-hidden', 'true');
-    ul.append(li);
+  const sig = ciclo.proximos(datos, hoy, 8).slice(1);
+  const ol = $('proximos');
+  ol.replaceChildren();
+  for (const d of sig) {
+    const li = el('li');
+    // Lectores: fecha completa y estado; a la vista solo la letra del día, el número y la cuenta.
+    li.append(el('span', 'sr', `${fecha(d.fecha, { weekday: 'long', day: 'numeric', month: 'long' })}, ${CORTO[d.tipo].toLowerCase()}`));
+    const letra = el('span', 't-letra', fecha(d.fecha, { weekday: 'narrow' }));
+    const num = el('span', 't-num', String(Number(d.fecha.slice(8))));
+    letra.setAttribute('aria-hidden', 'true');
+    num.setAttribute('aria-hidden', 'true');
+    li.append(letra, num, cuentaEl(d.tipo));
+    ol.append(li);
   }
+  // Resumen: el primer día alto de los 7; "sin días altos" solo si todos son bajos (con retraso o sin datos no se afirma nada).
+  const alto = sig.find((d) => d.tipo === 'alto');
+  const rs = $('proximos-resumen');
+  rs.textContent = alto ? `Próximo día de riesgo alto: ${fecha(alto.fecha, { weekday: 'long', day: 'numeric' })}`
+    : sig.every((d) => d.tipo === 'bajo') ? 'Sin días de riesgo alto en los próximos 7 días' : '';
+  rs.hidden = !rs.textContent;
 }
 
 function renderCalendario() {
@@ -204,15 +233,10 @@ function renderCalendario() {
       if (datos.inicios.includes(iso)) { tipo = 'inicio'; marca = 'Regla'; }
       else if (iso <= limite && datos.inicios.length && iso >= datos.inicios[0]) {
         const t = ciclo.estadoDia(datos, iso, hoy).tipo;
-        if (t === 'alto' || t === 'bajo' || t === 'retraso') { tipo = t; marca = mayus(t); }
+        if (t === 'alto' || t === 'bajo' || t === 'retraso') { tipo = t; marca = t === 'retraso' ? 'Retraso' : 'Riesgo ' + t; }
       }
-      if (tipo) {
-        td.classList.add(tipo);
-        const mc = el('span', 'marca-c');
-        if (tipo === 'alto' || tipo === 'bajo') mc.append(el('span', 'sr', 'Riesgo '));
-        mc.append(marca);
-        td.append(mc);
-      }
+      // La cuenta dice el estado a la vista; el texto queda para lectores de pantalla.
+      if (tipo) td.append(cuentaEl(tipo), el('span', 'sr', marca));
       if (iso === hoy) { td.classList.add('hoy'); td.setAttribute('aria-current', 'date'); }
     } else td.classList.add('vacio');
     tr.append(td);
@@ -251,10 +275,11 @@ function renderTodo() {
 
 function limpiarPantallas() {
   for (const id of ['proximos', 'cal-cuerpo', 'lista-inicios', 'q-perfil', 'aj-perfil', 't-collar']) $(id).replaceChildren();
-  for (const id of ['hoy-fecha', 't-estado', 't-dia', 't-detalle', 't-ventana', 't-motivo','hoy-aviso', 'mes-titulo', 'cal-caption', 'q-error', 'aj-error', 'dia-error', 'imp-error', 'exp-error', 'conf-error']) $(id).textContent = '';
+  for (const id of ['proximos-resumen', 'hoy-fecha', 't-estado', 't-dia', 't-detalle', 't-ventana', 't-motivo','hoy-aviso', 'mes-titulo', 'cal-caption', 'q-error', 'aj-error', 'dia-error', 'imp-error', 'exp-error', 'conf-error']) $(id).textContent = '';
   limpiarInvalidos();
   $('tarjeta').className = 'tarjeta';
   $('hoy-aviso').hidden = true;
+  $('proximos-resumen').hidden = true;
   for (const id of ['fecha-regla', 'dia-fecha', 'pin1', 'pin2', 'imp-frase', 'imp-archivo', 'exp-frase1', 'exp-frase2', 'conf-campo']) $(id).value = '';
   for (const d of document.querySelectorAll('dialog')) if (d.open) d.close('');
 }
@@ -642,6 +667,7 @@ setInterval(() => { if (!document.hidden) refrescarDia(); }, 60000);
 
 // ---- Inicio ----
 async function iniciar() {
+  $('b-collar').append(collar(null, true, { ini: 11, fin: 17 }));
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
   }
