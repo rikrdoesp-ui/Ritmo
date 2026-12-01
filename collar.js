@@ -14,6 +14,17 @@ const svgEl = (tag, attrs) => {
 // ventana: { ini, fin } de riesgo alto (ciclo.ventana).
 export function collar(diaCiclo, activo, ventana) {
   const svg = svgEl('svg', { viewBox: '0 0 200 200', class: 'collar', 'aria-hidden': 'true', focusable: 'false' });
+  // Arcilla: cada cuenta rellena tiene luz arriba a la izquierda y sombra abajo. Los colores de cada
+  // parada los pone el CSS (clases p-<tipo>), así siguen la paleta y el modo oscuro.
+  const defs = svgEl('defs', {});
+  for (const t of ['regla', 'alto', 'bajo', 'apagada']) {
+    const g = svgEl('radialGradient', { id: 'arcilla-' + t, cx: '35%', cy: '30%', r: '75%' });
+    for (const [offset, parte] of [['0%', 'luz'], ['55%', 'base'], ['100%', 'sombra']]) {
+      g.append(svgEl('stop', { offset, class: `p-${t} ${parte}` }));
+    }
+    defs.append(g);
+  }
+  svg.append(defs);
   for (let d = 1; d <= MAX_CICLO; d++) {
     const a = ((d - 1) / MAX_CICLO) * 2 * Math.PI - Math.PI / 2; // día 1 arriba, en sentido horario
     const fertil = d >= ventana.ini && d <= ventana.fin;

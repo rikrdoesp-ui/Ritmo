@@ -73,6 +73,18 @@ p { margin: .5rem 0; }
   background: transparent; color: var(--primary);
 }
 .btn.primario { background: var(--primary); color: var(--on-primary); }
+/* Arcilla: el botón principal tiene volumen (luz interna arriba, sombra interna abajo, sombra al piso)
+   y se hunde al tocarlo. Los secundarios solo llevan un borde inferior suave. */
+.btn.primario {
+  border-color: transparent;
+  box-shadow: inset 0 2px 0 rgb(255 255 255 / .3), inset 0 -4px 0 rgb(0 0 0 / .22), 0 6px 14px -6px rgb(20 20 42 / .55);
+  transition: transform .1s ease-out, box-shadow .1s ease-out;
+}
+.btn.primario:active { transform: translateY(2px); box-shadow: inset 0 2px 0 rgb(255 255 255 / .2), inset 0 -2px 0 rgb(0 0 0 / .22), 0 3px 8px -4px rgb(20 20 42 / .5); }
+.btn.sec { box-shadow: inset 0 -3px 0 color-mix(in oklch, var(--primary), transparent 82%); }
+@media (prefers-color-scheme: dark) {
+  .btn.primario { box-shadow: inset 0 2px 0 rgb(255 255 255 / .45), inset 0 -4px 0 rgb(0 0 0 / .18), 0 6px 14px -6px rgb(0 0 0 / .7); }
+}
 .btn.peligro { border-color: var(--danger); color: var(--danger); }
 .btn.enlace { border-color: transparent; text-decoration: underline; padding-inline: .25rem; }
 .btn.icono { font-size: 2rem; line-height: 1; padding: 0 .75rem .2rem; }
@@ -101,18 +113,25 @@ input[type=radio], input[type=checkbox] { width: 1.5rem; height: 1.5rem; accent-
 .tarjeta { text-align: center; padding: 1.25rem 1rem 1.5rem; border: 3px solid var(--neu-bd); border-radius: 1.5rem; background: var(--neu-bg); color: var(--neu-tx); margin: .5rem 0 1rem; }
 .tarjeta h2 { font-size: 1.7rem; margin: .25rem 0; }
 
-/* El collar: 32 cuentas, una por día. Las fértiles (8 a 19) son más grandes; la de hoy, la mayor.
-   Las cuentas ya pasadas van rellenas y las que faltan, huecas. */
-.collar { display: block; width: min(15rem, 70vw); margin: 0 auto .25rem; overflow: visible; }
+/* El collar: 32 cuentas, una por día. Las de la ventana de riesgo alto son más grandes; la de hoy, la mayor.
+   Las cuentas ya pasadas van rellenas (con volumen de arcilla) y las que faltan, huecas. */
+.collar { display: block; width: min(15rem, 70vw); margin: 0 auto .25rem; overflow: visible;
+  filter: drop-shadow(0 1.5px 1.5px rgb(20 20 42 / .28)); }
 .cuenta { stroke-width: 2; fill: var(--surface); stroke: var(--neu-bd); }
 .cuenta.regla { stroke: var(--ini-bd); }
 .cuenta.alto { stroke: var(--alto-bd); }
 .cuenta.bajo { stroke: var(--bajo-bd); }
 .cuenta.pasada, .cuenta.hoy { fill: currentColor; }
-.cuenta.regla.pasada, .cuenta.regla.hoy { fill: var(--ini-bd); }
-.cuenta.alto.pasada, .cuenta.alto.hoy { fill: var(--alto-bd); }
-.cuenta.bajo.pasada, .cuenta.bajo.hoy { fill: var(--bajo-bd); }
-.cuenta.apagada.pasada, .cuenta.apagada.hoy { fill: var(--neu-bd); }
+/* Color plano primero (respaldo), después el degradado de arcilla. */
+.cuenta.regla.pasada, .cuenta.regla.hoy { fill: var(--ini-bd); fill: url(#arcilla-regla); }
+.cuenta.alto.pasada, .cuenta.alto.hoy { fill: var(--alto-bd); fill: url(#arcilla-alto); }
+.cuenta.bajo.pasada, .cuenta.bajo.hoy { fill: var(--bajo-bd); fill: url(#arcilla-bajo); }
+.cuenta.apagada.pasada, .cuenta.apagada.hoy { fill: var(--neu-bd); fill: url(#arcilla-apagada); }
+.p-regla { --c: var(--ini-bd); } .p-alto { --c: var(--alto-bd); } .p-bajo { --c: var(--bajo-bd); } .p-apagada { --c: var(--neu-bd); }
+stop.luz, stop.base, stop.sombra { stop-color: var(--c); }
+stop.luz { stop-color: color-mix(in oklch, var(--c), white 45%); }
+stop.sombra { stop-color: color-mix(in oklch, var(--c), black 28%); }
+@media (prefers-color-scheme: dark) { .collar { filter: drop-shadow(0 1.5px 1.5px rgb(0 0 0 / .55)); } }
 .cuenta.hoy { stroke: var(--text); stroke-width: 3; }
 .collar-n { font-family: var(--display); font-size: 56px; font-weight: 700; fill: currentColor; text-anchor: middle; }
 .collar-dia { font-size: 15px; font-weight: 600; fill: currentColor; text-anchor: middle; }
