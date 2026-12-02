@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Ritmo</title>
-<meta name="description" content="Días de riesgo alto y bajo de embarazo según tu ciclo. Sin cuenta y sin conexión.">
+<meta name="description" content="Días de riesgo alto y bajo de embarazo según el ciclo, el tuyo o el de tu pareja. Sin cuenta y sin conexión.">
 <meta name="theme-color" content="#3a3896" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#2a2870" media="(prefers-color-scheme: dark)">
 <meta name="color-scheme" content="light dark">
@@ -25,24 +25,34 @@
 
 <section id="p-bienvenida" hidden aria-labelledby="h-bienvenida">
   <div class="banda-t centro"><div id="b-collar"></div></div>
-  <h1 id="h-bienvenida" tabindex="-1">Bienvenida a Ritmo</h1>
-  <p>Ritmo te muestra qué días tienes riesgo alto o bajo de embarazo según el calendario de tu ciclo.</p>
+  <h1 id="h-bienvenida" tabindex="-1">Te damos la bienvenida a Ritmo</h1>
+  <p>Ritmo muestra qué días hay riesgo alto o bajo de embarazo según el calendario del ciclo: el tuyo, o el de tu pareja si lo llevas tú.</p>
   <ul class="puntos">
-    <li>Sirve si tus ciclos duran entre 26 y 32 días. Ritmo marca como días de riesgo alto del 11 al 17 de cada ciclo.</li>
+    <li>Sirve si los ciclos duran entre 26 y 32 días. Ritmo marca como días de riesgo alto del 11 al 17 de cada ciclo.</li>
     <li>Es una ventana más corta que la del Método de Días Fijos (días 8 a 19), que es la que se estudió. Con esta ventana el riesgo de embarazo es mayor y no hay una cifra de efectividad medida. Los días 8, 9, 10 y 18 y 19 también pueden ser fértiles.</li>
     <li>Al principio usa los días 11 a 17. Con 6 ciclos anotados, Ritmo ajusta la ventana a los tuyos con el método del calendario: el ciclo más corto menos 18 y el más largo menos 11. Este método también tiene margen de error.</li>
+    <li>En los días de la regla (1 a 5) el riesgo es prácticamente cero; en los demás días de riesgo muy bajo no es cero.</li>
     <li>No protege de infecciones de transmisión sexual.</li>
     <li>No reemplaza a un profesional de salud.</li>
-    <li>Tus datos se quedan en este teléfono, cifrados con tu PIN. No hay cuenta ni servidor.</li>
+    <li>Los datos se quedan en este teléfono, cifrados con un PIN. Ritmo sigue a una sola persona a la vez. No hay cuenta ni servidor. Si olvidas el PIN, podrás entrar con tu código de recuperación. Sin PIN y sin código, los datos no se pueden recuperar.</li>
     <li>En iPhone, instala Ritmo en la pantalla de inicio: Safari borra los datos de los sitios no instalados tras 7 días sin uso. Conviene exportar una copia de vez en cuando.</li>
   </ul>
   <button id="btn-entendido" type="button" class="btn primario">Entendido</button>
 </section>
 
+<section id="p-modo" hidden aria-labelledby="h-modo">
+  <h1 id="h-modo" tabindex="-1">¿Quién usa Ritmo?</h1>
+  <p>Solo cambia cómo te habla la app. Puedes cambiarlo después en Ajustes.</p>
+  <div class="acciones modo">
+    <button type="button" class="btn primario" data-modo="mujer">Soy mujer: llevo mi ciclo</button>
+    <button type="button" class="btn primario" data-modo="hombre">Soy hombre: llevo el ciclo de mi pareja</button>
+  </div>
+</section>
+
 <section id="p-pin" hidden aria-labelledby="h-pin">
   <h1 id="h-pin" tabindex="-1">Crea tu PIN</h1>
   <p>De 6 a 8 dígitos. Te lo pediremos cada vez que abras Ritmo.</p>
-  <p class="aviso">Si olvidas el PIN, se pierden los datos. No hay forma de recuperarlos.</p>
+  <p class="aviso">Si olvidas el PIN, podrás entrar con tu código de recuperación. Sin PIN y sin código, los datos no se pueden recuperar.</p>
   <form id="form-pin" novalidate>
     <div class="campo">
       <label for="pin1">PIN</label>
@@ -57,11 +67,25 @@
   </form>
 </section>
 
+<section id="p-codigo" hidden aria-labelledby="h-codigo" aria-describedby="cod-texto">
+  <div class="banda-t"><h1 id="h-codigo" tabindex="-1">Tu código de recuperación</h1></div>
+  <p id="cod-texto">Sirve para entrar si olvidas el PIN. Anótalo en papel y guárdalo fuera del teléfono. Quien tenga el código junto con el teléfono puede abrir los datos.</p>
+  <p id="cod-valor" class="codigo"></p>
+  <form id="form-codigo" novalidate>
+    <div class="campo">
+      <label for="cod-ultimo">Para continuar, escribe el código completo</label>
+      <input id="cod-ultimo" type="text" maxlength="40" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="cod-error" required>
+    </div>
+    <p id="cod-error" class="error" role="alert"></p>
+    <button type="submit" class="btn primario">Ya lo anoté</button>
+  </form>
+</section>
+
 <section id="p-preguntas" hidden aria-labelledby="h-preguntas">
   <h1 id="h-preguntas" tabindex="-1">Tres preguntas</h1>
   <form id="form-preguntas" novalidate>
     <div class="campo">
-      <label for="fecha-regla">¿Qué día empezó tu última regla?</label>
+      <label id="lbl-fecha-regla" for="fecha-regla">¿Qué día empezó tu última regla?</label>
       <p id="fecha-ayuda" class="ayuda">Es el primer día de sangrado. No puede ser una fecha futura.</p>
       <input id="fecha-regla" type="date" required aria-describedby="fecha-ayuda q-error">
     </div>
@@ -133,6 +157,7 @@
   </table>
   <ul class="leyenda">
     <li><span class="cu-caja" aria-hidden="true"><span class="cu alto"></span></span>riesgo alto</li>
+    <li><span class="cu-caja" aria-hidden="true"><span class="cu muybajo"></span></span>muy bajo</li>
     <li><span class="cu-caja" aria-hidden="true"><span class="cu bajo"></span></span>riesgo bajo</li>
     <li><span class="cu-caja" aria-hidden="true"><span class="cu retraso"></span></span>retraso</li>
     <li><span class="cu-caja" aria-hidden="true"><span class="cu inicio"></span></span>inicio de regla</li>
@@ -145,6 +170,18 @@
 
 <section id="p-ajustes" hidden aria-labelledby="h-ajustes">
   <div class="banda-t"><h1 id="h-ajustes" tabindex="-1">Ajustes</h1></div>
+
+  <h2>Quién usa Ritmo</h2>
+  <form id="form-modo" novalidate>
+    <div id="aj-modo"></div>
+    <button type="submit" class="btn sec">Guardar</button>
+  </form>
+  <div id="aj-pareja" hidden>
+    <p>Ritmo sigue a una sola pareja a la vez. Si empiezas con otra, se borran los inicios y las respuestas de la actual; el PIN y el código de recuperación se conservan.</p>
+    <div class="acciones">
+      <button id="btn-pareja" type="button" class="btn peligro">Cambiar de pareja</button>
+    </div>
+  </div>
 
   <h2>Tus respuestas</h2>
   <form id="form-ajustes" novalidate>
@@ -162,18 +199,21 @@
   </div>
 
   <h2>Seguridad</h2>
+  <p>Si olvidas el PIN, entras con tu código de recuperación. Puedes crear uno nuevo cuando quieras; el anterior deja de servir en este teléfono cuando anotes el nuevo.</p>
   <div class="acciones">
     <button id="btn-bloquear" type="button" class="btn sec">Bloquear ahora</button>
+    <button id="btn-codigo-nuevo" type="button" class="btn sec">Crear un código de recuperación nuevo</button>
   </div>
 
   <h2>Borrar todo</h2>
-  <p>Elimina tus datos de este dispositivo. No se puede deshacer.</p>
+  <p>Elimina los datos de este dispositivo. No se puede deshacer.</p>
   <div class="acciones">
     <button id="btn-borrar" type="button" class="btn peligro">Borrar todo</button>
   </div>
 
   <h2>Acerca de los días</h2>
   <p>Ritmo marca como días de riesgo alto del 11 al 17 de cada ciclo. Es una ventana más corta que la del Método de Días Fijos (días 8 a 19), que es la que se estudió. Con esta ventana el riesgo de embarazo es mayor y no hay una cifra de efectividad medida. Los días 8, 9, 10 y 18 y 19 también pueden ser fértiles. Con 6 ciclos anotados, Ritmo calcula la ventana con el ciclo más corto menos 18 y el más largo menos 11 (método del calendario); antes usa los días 11 a 17. El método del calendario también tiene margen de error. El ciclo cuenta desde el primer día de sangrado. Solo aplica con ciclos de 26 a 32 días.</p>
+  <p>En los días de la regla (1 a 5) el riesgo es prácticamente cero; en los demás días de riesgo muy bajo no es cero.</p>
   <p>No protege de infecciones de transmisión sexual y no reemplaza a un profesional de salud.</p>
 </section>
 
@@ -201,7 +241,34 @@
   </form>
 </dialog>
 
-<dialog id="dlg-dia" aria-labelledby="dia-titulo">
+<dialog id="dlg-olvide" aria-labelledby="olv-titulo" aria-describedby="olv-texto">
+  <form id="olv-form" novalidate>
+    <h1 id="olv-titulo">Usar mi código de recuperación</h1>
+    <p id="olv-texto">Escribe el código de 20 letras y números que anotaste y elige un PIN nuevo. Tus datos se conservan.</p>
+    <div class="campo">
+      <label for="olv-codigo">Código de recuperación</label>
+      <input id="olv-codigo" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40" aria-describedby="olv-error" required>
+    </div>
+    <div class="campo">
+      <label for="olv-pin1">PIN nuevo (6 a 8 dígitos)</label>
+      <input id="olv-pin1" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="new-password" aria-describedby="olv-error" required>
+    </div>
+    <div class="campo">
+      <label for="olv-pin2">Repite el PIN nuevo</label>
+      <input id="olv-pin2" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="new-password" aria-describedby="olv-error" required>
+    </div>
+    <p id="olv-error" class="error" role="alert"></p>
+    <div class="acciones fila">
+      <button id="olv-cancelar" type="button" class="btn sec">Cancelar</button>
+      <button id="olv-ok" type="submit" class="btn primario">Entrar</button>
+    </div>
+    <h2>¿No tienes el código?</h2>
+    <p>Sin el PIN y sin el código, los datos no se pueden recuperar. Lo único que queda es borrar todo y empezar de nuevo.</p>
+    <button id="olv-borrar" type="button" class="btn peligro">Borrar todo</button>
+  </form>
+</dialog>
+
+<dialog id="dlg-dia"aria-labelledby="dia-titulo">
   <form id="dia-form" novalidate>
     <h1 id="dia-titulo">¿Qué día te vino?</h1>
     <div class="campo">

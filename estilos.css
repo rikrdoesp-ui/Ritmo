@@ -7,6 +7,7 @@
   --primary: #3a3896; --on-primary: #ffffff; --focus: #c2410c;
   --alto-bg: #fbe3e1; --alto-tx: #6e1010; --alto-bd: #b3261e;
   --bajo-bg: #e1f3e6; --bajo-tx: #124d27; --bajo-bd: #2e7d4a;
+  --mbajo-bg: #d6f1f0; --mbajo-tx: #0a4448; --mbajo-bd: #0b7285;
   --ret-bg: #fff0cc; --ret-tx: #5c3b00; --ret-bd: #a86a00;
   --neu-bg: #e7e6f0; --neu-tx: #2a2940; --neu-bd: #6b6987;
   --ini-bg: #f7e2eb; --ini-tx: #6b1238; --ini-bd: #a3245a;
@@ -23,6 +24,7 @@
     --primary: #b9b6ff; --on-primary: #1a1850; --focus: #ffb067;
     --alto-bg: #4a1a1a; --alto-tx: #ffd9d5; --alto-bd: #ff8a80;
     --bajo-bg: #17391f; --bajo-tx: #cdeed6; --bajo-bd: #7fd29a;
+    --mbajo-bg: #123a42; --mbajo-tx: #c8f1f5; --mbajo-bd: #5ccfdf;
     --ret-bg: #4a3500; --ret-tx: #ffe7a8; --ret-bd: #ffc247;
     --neu-bg: #2a2946; --neu-tx: #e6e5f2; --neu-bd: #a3a1c2;
     --ini-bg: #45172e; --ini-tx: #ffd8e7; --ini-bd: #f08db8;
@@ -141,13 +143,15 @@ input[type=radio], input[type=checkbox] { width: 1.5rem; height: 1.5rem; accent-
 .cuenta.regla { stroke: var(--ini-bd); }
 .cuenta.alto { stroke: var(--alto-bd); }
 .cuenta.bajo { stroke: var(--bajo-bd); }
+.cuenta.muybajo { stroke: var(--mbajo-bd); stroke-width: 3.5; }
 .cuenta.pasada, .cuenta.hoy { fill: currentColor; }
 /* Color plano de respaldo; el degradado de arcilla lo pone collar.js con ids propios de cada collar. */
 .cuenta.regla.pasada, .cuenta.regla.hoy { fill: var(--ini-bd); }
 .cuenta.alto.pasada, .cuenta.alto.hoy { fill: var(--alto-bd); }
 .cuenta.bajo.pasada, .cuenta.bajo.hoy { fill: var(--bajo-bd); }
+.cuenta.muybajo.pasada, .cuenta.muybajo.hoy { fill: var(--mbajo-bd); }
 .cuenta.apagada.pasada, .cuenta.apagada.hoy { fill: var(--neu-bd); }
-.p-regla { --c: var(--ini-bd); } .p-alto { --c: var(--alto-bd); } .p-bajo { --c: var(--bajo-bd); } .p-apagada { --c: var(--neu-bd); }
+.p-regla { --c: var(--ini-bd); } .p-alto { --c: var(--alto-bd); } .p-bajo { --c: var(--bajo-bd); } .p-muybajo { --c: var(--mbajo-bd); } .p-apagada { --c: var(--neu-bd); }
 stop.luz, stop.base, stop.sombra { stop-color: var(--c); }
 stop.luz { stop-color: color-mix(in oklch, var(--c), white 45%); }
 stop.sombra { stop-color: color-mix(in oklch, var(--c), black 28%); }
@@ -157,6 +161,7 @@ stop.sombra { stop-color: color-mix(in oklch, var(--c), black 28%); }
 .collar-dia { font-size: 15px; font-weight: 600; fill: currentColor; text-anchor: middle; }
 .tarjeta.estado-alto { background: var(--alto-bg); color: var(--alto-tx); border-color: var(--alto-bd); }
 .tarjeta.estado-bajo { background: var(--bajo-bg); color: var(--bajo-tx); border-color: var(--bajo-bd); }
+.tarjeta.estado-muybajo { background: var(--mbajo-bg); color: var(--mbajo-tx); border-color: var(--mbajo-bd); }
 .tarjeta.estado-retraso { background: var(--ret-bg); color: var(--ret-tx); border-color: var(--ret-bd); }
 /* El detalle largo (retraso, motivos) se lee mejor en una columna estrecha. */
 .tarjeta p { max-width: 32ch; margin-inline: auto; }
@@ -170,6 +175,7 @@ stop.sombra { stop-color: color-mix(in oklch, var(--c), black 28%); }
   display: block; border-radius: 50%; width: .8rem; height: .8rem; border: 2px solid var(--c); --c: var(--neu-bd); }
 .cu.alto { --c: var(--alto-bd); width: 1.25rem; height: 1.25rem; background: var(--c); background: var(--clay); }
 .cu.bajo { --c: var(--bajo-bd); width: .6rem; height: .6rem; background: var(--c); background: var(--clay); }
+.cu.muybajo { --c: var(--mbajo-bd); width: .75rem; height: .75rem; border-width: .25rem; }
 .cu.retraso { --c: var(--ret-bd); width: 1.15rem; height: 1.15rem; border-width: .3rem; }
 .cu.inicio { --c: var(--ini-bd); width: .95rem; height: .95rem; background: var(--c); background: var(--clay); }
 .puntos li::before { --clay: radial-gradient(circle at 35% 30%, color-mix(in oklch, var(--c), white 45%), var(--c) 55%, color-mix(in oklch, var(--c), black 28%)); }
@@ -224,3 +230,9 @@ dialog h1:focus { outline: none; }
 /* Un solo momento de movimiento: al abrir Hoy las cuentas del collar aparecen en orden (unos 300 ms en total). */
 @keyframes entra { from { opacity: 0; transform: scale(.6); } }
 .collar.entra .cuenta { transform-box: fill-box; transform-origin: center; animation: entra 150ms cubic-bezier(.23, 1, .32, 1) both; animation-delay: calc(var(--i) * 5ms); }
+
+/* Código de recuperación: grande, monoespaciado y seleccionable; cada grupo no se parte al cambiar de línea. */
+.codigo { font: 700 clamp(1.35rem, 6.4vw, 2rem)/1.5 ui-monospace, "SF Mono", Consolas, Menlo, monospace; letter-spacing: .06em; text-align: center; margin: 1.25rem 0; padding: 1rem .75rem; border: 2px solid var(--line); border-radius: 1rem; background: var(--surface); user-select: all; -webkit-user-select: all; }
+.codigo .g { display: inline-block; white-space: nowrap; }
+.acciones.modo { flex-direction: column; }
+.acciones.modo .btn { min-height: 4.5rem; font-size: 1.1rem; }

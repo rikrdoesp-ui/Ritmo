@@ -11,16 +11,16 @@ const svgEl = (tag, attrs) => {
 };
 
 // diaCiclo: día de hoy en el ciclo (o null). activo: false pinta todas las cuentas en neutro.
-// ventana: { ini, fin } de riesgo alto (ciclo.ventana).
+// ventana: { ini, fin } de riesgo alto (ciclo.ventana). muyBajo: { hastaIni, desde } (ciclo.diasMuyBajo).
 let serie = 0; // cada collar numera sus degradados: con dos collares en la página, ids repetidos apuntan al oculto
 
-export function collar(diaCiclo, activo, ventana) {
+export function collar(diaCiclo, activo, ventana, muyBajo) {
   const k = ++serie;
   const svg = svgEl('svg', { viewBox: '0 0 200 200', class: 'collar', 'aria-hidden': 'true', focusable: 'false' });
   // Arcilla: cada cuenta rellena tiene luz arriba a la izquierda y sombra abajo. Los colores de cada
   // parada los pone el CSS (clases p-<tipo>), así siguen la paleta y el modo oscuro.
   const defs = svgEl('defs', {});
-  for (const t of ['regla', 'alto', 'bajo', 'apagada']) {
+  for (const t of ['regla', 'alto', 'muybajo', 'bajo', 'apagada']) {
     const g = svgEl('radialGradient', { id: `arcilla-${t}-${k}`, cx: '35%', cy: '30%', r: '75%' });
     for (const [offset, parte] of [['0%', 'luz'], ['55%', 'base'], ['100%', 'sombra']]) {
       g.append(svgEl('stop', { offset, class: `p-${t} ${parte}` }));
@@ -31,7 +31,7 @@ export function collar(diaCiclo, activo, ventana) {
   for (let d = 1; d <= MAX_CICLO; d++) {
     const a = ((d - 1) / MAX_CICLO) * 2 * Math.PI - Math.PI / 2; // día 1 arriba, en sentido horario
     const fertil = d >= ventana.ini && d <= ventana.fin;
-    const tipo = !activo ? 'apagada' : d === 1 ? 'regla' : fertil ? 'alto' : 'bajo';
+    const tipo = !activo ? 'apagada' : d === 1 ? 'regla' : fertil ? 'alto' : d <= muyBajo.hastaIni || d >= muyBajo.desde ? 'muybajo' : 'bajo';
     const paso = diaCiclo == null ? '' : d < diaCiclo ? ' pasada' : d === diaCiclo ? ' hoy' : '';
     const cuenta = svgEl('circle', {
       cx: (100 + 84 * Math.cos(a)).toFixed(2),

@@ -1,6 +1,7 @@
 // Lógica pura del calendario del ciclo. Sin DOM, sin red, sin almacenamiento.
 // Decisión de Ricardo (1-dic-2026): riesgo alto en los días 11 a 17, más corto que el método estudiado (8 a 19).
 export const MIN_CICLO = 26, MAX_CICLO = 32, FERTIL_INI = 11, FERTIL_FIN = 17;
+export const DIAS_REGLA_SIN_RIESGO = 5; // días 1 a 5: riesgo prácticamente cero (decisión de Ricardo, 1-dic-2026)
 export const DIAS_FIJOS_INI = 8, DIAS_FIJOS_FIN = 19; // ventana del Método de Días Fijos, solo como referencia
 
 const MS_DIA = 86400000;
@@ -95,6 +96,13 @@ export function ventana(datos, hoy) {
   return v.ini > v.fin ? fija : { ...v, personal: true, ciclos: duraciones.length, corto, largo };
 }
 
+// Riesgo muy bajo (decisión de Ricardo, 1-dic-2026): días 1 a hastaIni, y de desde a 32, fuera de la ventana alta.
+// desde = (ciclo más corto de la ventana personal, o 26 si es general) - 7.
+export function diasMuyBajo(datos, hoy) {
+  const v = ventana(datos, hoy);
+  return { hastaIni: 8, desde: (v.personal ? v.corto : MIN_CICLO) - 7 };
+}
+
 export function estadoDia(datos, fecha, hoy) {
   // Último inicio <= fecha, entre los válidos (<= hoy). Fecha anterior al primer inicio: sin día de ciclo.
   const previos = limpios(datos.inicios).filter((f) => f <= hoy && f <= fecha);
@@ -108,7 +116,9 @@ export function estadoDia(datos, fecha, hoy) {
   }
   if (diaCiclo === null) return { fecha, tipo: 'sin-datos', diaCiclo: null };
   const v = ventana(datos, hoy);
-  const tipo = diaCiclo >= v.ini && diaCiclo <= v.fin ? 'alto' : 'bajo';
+  const m = diasMuyBajo(datos, hoy);
+  const tipo = diaCiclo >= v.ini && diaCiclo <= v.fin ? 'alto'
+    : diaCiclo <= m.hastaIni || diaCiclo >= m.desde ? 'muybajo' : 'bajo'; // diaCiclo <= 32 aquí
   return { fecha, tipo, diaCiclo };
 }
 

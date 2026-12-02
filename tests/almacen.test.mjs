@@ -4,7 +4,7 @@ import { cifrar, descifrar, validarDatos } from '../almacen.js';
 
 // 100 000 es el mínimo aceptado al descifrar; así las pruebas son rápidas.
 const IT = 100_000;
-const datos = () => ({ v: 1, inicios: ['2026-10-04', '2026-11-01'], perfil: { ciclosEnRango: 'si', excluido: false } });
+const datos = () => ({ v: 1, inicios: ['2026-10-04', '2026-11-01'], perfil: { ciclosEnRango: 'si', excluido: false, modo: 'mujer' } });
 const rechaza = (p, msg) => assert.rejects(p, { message: msg });
 
 test('ida y vuelta', async () => {
@@ -71,7 +71,7 @@ test('iter distinto dentro del rango se respeta al descifrar', async () => {
 
 test('validarDatos: caso válido, ordena y quita repetidos', () => {
   const d = { v: 1, inicios: ['2026-11-01', '2026-10-04', '2026-11-01'], perfil: { ciclosEnRango: 'nose', excluido: true } };
-  assert.deepEqual(validarDatos(d), { v: 1, inicios: ['2026-10-04', '2026-11-01'], perfil: { ciclosEnRango: 'nose', excluido: true } });
+  assert.deepEqual(validarDatos(d), { v: 1, inicios: ['2026-10-04', '2026-11-01'], perfil: { ciclosEnRango: 'nose', excluido: true, modo: 'mujer' } });
   assert.equal(d.inicios.length, 3); // no muta la entrada
   assert.deepEqual(validarDatos({ ...datos(), inicios: [] }).inicios, []);
   assert.ok(validarDatos({ ...datos(), inicios: ['2024-02-29'] })); // bisiesto real
@@ -191,7 +191,7 @@ function indexedDBFalso() {
 }
 
 const F = 'una frase larga';
-const vacio = () => ({ v: 1, inicios: [], perfil: { ciclosEnRango: 'si', excluido: false } });
+const vacio = () => ({ v: 1, inicios: [], perfil: { ciclosEnRango: 'si', excluido: false, modo: 'mujer' } });
 const comoArchivo = (blob) => ({ size: blob.size, text: () => blob.text() });
 
 test('validarFrase cuenta caracteres, no bytes', () => {
@@ -205,7 +205,7 @@ test('validarFrase cuenta caracteres, no bytes', () => {
 
 test('almacén: crear, guardar, abrir, exportar con frase, borrar e importar', async () => {
   globalThis.indexedDB = indexedDBFalso();
-  const d = (...inicios) => ({ v: 1, inicios, perfil: { ciclosEnRango: 'si', excluido: false } });
+  const d = (...inicios) => ({ v: 1, inicios, perfil: { ciclosEnRango: 'si', excluido: false, modo: 'mujer' } });
   const [d1, d2, d3] = [d('2026-10-04'), d('2026-10-04', '2026-11-01'), d('2026-11-01')];
   await crear('1234', d1);
   assert.equal(await existe(), true);
@@ -261,4 +261,337 @@ test('importar: más de 1 MB se rechaza sin leer', async () => {
   await rechaza(importar({ size: 1_048_577, text: async () => { leido = true; return ''; } }, F), ERR_ARCHIVO);
   assert.equal(leido, false);
   await borrarTodo();
+});
+
+// ---- Código de recuperación y sobre v2 ----
+import { recuperar, nuevoCodigo, codigoPendiente, confirmarCodigo, coincideCodigo, ERR_CODIGO, ERR_CODIGO_FORMATO } from '../almacen.js';
+
+const RE_CODIGO = /^([ABCDEFGHJKMNPQRSTVWXYZ23456789]{4}-){4}[ABCDEFGHJKMNPQRSTVWXYZ23456789]{4}$/;
+const dd = (...inicios) => ({ v: 1, inicios, perfil: { ciclosEnRango: 'si', excluido: false, modo: 'mujer' } });
+
+test('v2: crear devuelve código de 5 grupos de 4; dos códigos son distintos', async () => {
+  globalThis.indexedDB = indexedDBFalso();
+  const a = await crear('123456', vacio());
+  assert.match(a, RE_CODIGO);
+  assert.equal(codigoPendiente(), a);
+  await confirmarCodigo();
+  assert.equal(codigoPendiente(), null);
+  await borrarTodo();
+  const b = await crear('123456', vacio());
+  assert.match(b, RE_CODIGO);
+  assert.notEqual(a, b);
+  await borrarTodo();
+});
+
+test('v2: el sobre guardado tiene la forma esperada y no contiene PIN ni código', async () => {
+  const bd = indexedDBFalso();
+  globalThis.indexedDB = bd;
+  const codigo = await crear('123456', dd('2026-10-04'));
+  const s = bd.m.get('sobre');
+  assert.deepEqual(Object.keys(s).sort(), ['datos', 'pin', 'rec', 'recOk', 'v']);
+  assert.equal(s.v, 2);
+  for (const k of ['pin', 'rec']) {
+    assert.equal(s[k].iter, 600_000);
+    assert.equal(s[k].kdf, 'PBKDF2-SHA256');
+    assert.equal(Buffer.from(s[k].salt, 'base64').length, 16);
+    assert.equal(Buffer.from(s[k].ct, 'base64').length, 48);
+  }
+  assert.notEqual(s.pin.salt, s.rec.salt);
+  const texto = JSON.stringify(s);
+  assert.ok(!texto.includes('123456') && !texto.includes(codigo.replaceAll('-', '')));
+  await borrarTodo();
+});
+
+test('v2: abrir, guardar + cerrar + abrir conserva; guardar no cambia las envolturas', async () => {
+  const bd = indexedDBFalso();
+  globalThis.indexedDB = bd;
+  await crear('123456', vacio());
+  const antes = structuredClone(bd.m.get('sobre'));
+  const d = dd('2026-10-04', '2026-11-01');
+  await guardar(d);
+  const despues = bd.m.get('sobre');
+  assert.deepEqual(despues.pin, antes.pin);
+  assert.deepEqual(despues.rec, antes.rec);
+  assert.notEqual(despues.datos.iv, antes.datos.iv);
+  cerrar();
+  assert.equal(codigoPendiente(), null);
+  assert.deepEqual(await abrir('123456'), d);
+  await rechaza(abrir('654321'), ERR_PIN);
+  await rechaza(abrir(''), ERR_PIN);
+  await borrarTodo();
+});
+
+test('v2: recuperar con el código pone PIN nuevo; el viejo ya no sirve; el código sigue sirviendo', async () => {
+  globalThis.indexedDB = indexedDBFalso();
+  const d = dd('2026-10-04');
+  const codigo = await crear('123456', d);
+  cerrar();
+  assert.deepEqual(await recuperar(codigo, '7654321'), d);
+  await guardar(dd('2026-10-04', '2026-11-01')); // la sesión quedó abierta
+  cerrar();
+  assert.deepEqual(await abrir('7654321'), dd('2026-10-04', '2026-11-01'));
+  cerrar();
+  await rechaza(abrir('123456'), ERR_PIN);
+  assert.deepEqual(await recuperar(codigo, '11112222'), dd('2026-10-04', '2026-11-01'));
+  await borrarTodo();
+});
+
+test('v2: recuperar con código incorrecto o mal formado; normaliza', async () => {
+  globalThis.indexedDB = indexedDBFalso();
+  const d = dd('2026-10-04');
+  const codigo = await crear('123456', d);
+  cerrar();
+  const otro = codigo.slice(0, -1) + (codigo.endsWith('A') ? 'B' : 'A');
+  await rechaza(recuperar(otro, '7654321'), ERR_CODIGO);
+  assert.equal(ERR_CODIGO, 'Código incorrecto');
+  for (const malo of ['', 'ABC', codigo + 'A', codigo.replace(/^./, '0'), codigo.replace(/^./, 'O'), codigo.replace(/^./, 'U'), null, undefined, 42]) {
+    await rechaza(recuperar(malo, '7654321'), ERR_CODIGO_FORMATO);
+  }
+  assert.equal(ERR_CODIGO_FORMATO, 'Código no válido');
+  await rechaza(abrir('7654321'), ERR_PIN); // los intentos fallidos no cambiaron el PIN
+  const sucio = ' ' + codigo.toLowerCase().replaceAll('-', ' ') + ' ';
+  assert.deepEqual(await recuperar(sucio, '7654321'), d);
+  await borrarTodo();
+});
+
+test('v2: nuevoCodigo invalida el anterior', async () => {
+  globalThis.indexedDB = indexedDBFalso();
+  const viejo = await crear('123456', vacio());
+  await confirmarCodigo();
+  const nuevo = await nuevoCodigo();
+  assert.match(nuevo, RE_CODIGO);
+  assert.notEqual(nuevo, viejo);
+  assert.equal(codigoPendiente(), nuevo);
+  await confirmarCodigo();
+  cerrar();
+  await rechaza(recuperar(viejo, '7654321'), ERR_CODIGO);
+  assert.deepEqual(await recuperar(nuevo, '7654321'), vacio());
+  cerrar();
+  await rechaza(nuevoCodigo(), 'Almacén bloqueado');
+  await borrarTodo();
+});
+
+test('migración v1 -> v2: se abre con el PIN, queda en v2 y deja un código que funciona', async () => {
+  const bd = indexedDBFalso();
+  globalThis.indexedDB = bd;
+  const d = dd('2026-10-04', '2026-11-01');
+  bd.m.set('sobre', await cifrar('123456', d, IT));
+  assert.equal(bd.m.get('sobre').v, 1);
+  assert.equal(codigoPendiente(), null);
+  assert.deepEqual(await abrir('123456'), d);
+  assert.equal(bd.m.get('sobre').v, 2);
+  const codigo = codigoPendiente();
+  assert.match(codigo, RE_CODIGO);
+  await confirmarCodigo(); // la usuaria escribió el último grupo
+  cerrar();
+  assert.deepEqual(await abrir('123456'), d); // ya v2
+  assert.equal(codigoPendiente(), null);
+  cerrar();
+  assert.deepEqual(await recuperar(codigo, '7654321'), d);
+  await borrarTodo();
+  // un v1 con PIN malo no se migra, y un v1 no tiene código
+  bd.m.set('sobre', await cifrar('123456', d, IT));
+  await rechaza(abrir('000000'), ERR_PIN);
+  assert.equal(bd.m.get('sobre').v, 1);
+  await rechaza(recuperar('ABCD-EFGH-JKMN-PQRS-TVWX', '7654321'), ERR_CODIGO);
+  await borrarTodo();
+});
+
+test('sobre v2 manipulado: ERR_ARCHIVO', async () => {
+  const bd = indexedDBFalso();
+  globalThis.indexedDB = bd;
+  const codigo = await crear('123456', vacio());
+  const bueno = structuredClone(bd.m.get('sobre'));
+  cerrar();
+  const cambia = (f) => { const s = structuredClone(bueno); f(s); return s; };
+  const malos = [
+    cambia((s) => { delete s.pin; }),
+    cambia((s) => { delete s.rec; }),
+    cambia((s) => { delete s.datos; }),
+    cambia((s) => { delete s.pin.salt; }),
+    cambia((s) => { s.pin.ct = '!!!!' + s.pin.ct.slice(4); }),
+    cambia((s) => { s.rec.iv = 'AAAA'; }),
+    cambia((s) => { s.datos.iv = 'AAAA'; }),
+    cambia((s) => { s.datos.ct = 'AAAA'; }),
+    cambia((s) => { s.pin.salt = s.pin.salt.slice(0, -4); }),
+    cambia((s) => { s.pin.iter = 5; }),
+    cambia((s) => { s.rec.kdf = 'otro'; }),
+    cambia((s) => { s.pin = 'x'; }),
+    cambia((s) => { s.v = 3; }),
+    'texto', [], 7,
+  ];
+  for (const m of malos) {
+    bd.m.set('sobre', m);
+    await rechaza(abrir('123456'), ERR_ARCHIVO);
+    await rechaza(recuperar(codigo, '7654321'), ERR_ARCHIVO);
+  }
+  // etiqueta GCM de los datos alterada (bien formada): ERR_ARCHIVO una vez abierta la DEK
+  const ct = Buffer.from(bueno.datos.ct, 'base64'); ct[0] ^= 1;
+  bd.m.set('sobre', cambia((s) => { s.datos.ct = ct.toString('base64'); }));
+  await rechaza(abrir('123456'), ERR_ARCHIVO);
+  await borrarTodo();
+});
+
+test('v2: si la app se cierra antes de confirmar el código, al abrir se genera otro y el viejo deja de servir', async () => {
+  const bd = indexedDBFalso();
+  globalThis.indexedDB = bd;
+  const d = dd('2026-10-04');
+  const viejo = await crear('123456', d);
+  assert.equal(bd.m.get('sobre').recOk, false);
+  cerrar(); // se bloqueó sin escribir el último grupo
+  assert.deepEqual(await abrir('123456'), d);
+  const nuevo = codigoPendiente();
+  assert.match(nuevo, RE_CODIGO);
+  assert.notEqual(nuevo, viejo);
+  await confirmarCodigo();
+  assert.equal(bd.m.get('sobre').recOk, true);
+  cerrar();
+  await rechaza(recuperar(viejo, '7654321'), ERR_CODIGO);
+  assert.deepEqual(await abrir('123456'), d);
+  assert.equal(codigoPendiente(), null); // confirmado: ya no se regenera
+  cerrar();
+  assert.deepEqual(await recuperar(nuevo, '7654321'), d);
+  await borrarTodo();
+});
+
+// ---- Escrituras concurrentes y código nuevo en dos pasos ----
+
+test('nuevoCodigo y guardar a la vez: quedan los datos nuevos y, tras confirmar, sirve el código nuevo', async () => {
+  const bd = indexedDBFalso();
+  globalThis.indexedDB = bd;
+  const d2 = dd('2026-10-04', '2026-11-01');
+  const viejo = await crear('123456', vacio());
+  await confirmarCodigo();
+  const [nuevo] = await Promise.all([nuevoCodigo(), guardar(d2)]);
+  await confirmarCodigo();
+  cerrar();
+  assert.deepEqual(await abrir('123456'), d2);
+  cerrar();
+  await rechaza(recuperar(viejo, '7654321'), ERR_CODIGO);
+  assert.deepEqual(await recuperar(nuevo, '7654321'), d2);
+  await borrarTodo();
+});
+
+test('confirmarCodigo y guardar a la vez: recOk true y datos nuevos', async () => {
+  const bd = indexedDBFalso();
+  globalThis.indexedDB = bd;
+  const d2 = dd('2026-10-04');
+  await crear('123456', vacio());
+  await Promise.all([confirmarCodigo(), guardar(d2)]);
+  assert.equal(bd.m.get('sobre').recOk, true);
+  cerrar();
+  assert.deepEqual(await abrir('123456'), d2);
+  await borrarTodo();
+});
+
+test('borrarTodo y luego guardar con una sesión vieja: lanza y no resucita el sobre', async () => {
+  const bd = indexedDBFalso();
+  globalThis.indexedDB = bd;
+  await crear('123456', vacio());
+  // otra pestaña borra: el disco queda vacío pero esta sesión sigue en memoria
+  bd.m.clear();
+  await rechaza(guardar(dd('2026-10-04')), 'Almacén bloqueado');
+  assert.equal(bd.m.size, 0);
+  await rechaza(nuevoCodigo(), 'Almacén bloqueado');
+  assert.equal(bd.m.size, 0);
+  await borrarTodo();
+  await rechaza(guardar(dd('2026-10-04')), 'Almacén bloqueado');
+  assert.equal(bd.m.size, 0);
+});
+
+test('nuevoCodigo sin confirmar: al cerrar y abrir no hay pendiente y sigue sirviendo el viejo', async () => {
+  const bd = indexedDBFalso();
+  globalThis.indexedDB = bd;
+  const d = dd('2026-10-04');
+  const viejo = await crear('123456', d);
+  await confirmarCodigo();
+  const nuevo = await nuevoCodigo();
+  assert.ok(bd.m.get('sobre').recNuevo);
+  assert.equal(coincideCodigo(nuevo.toLowerCase().replaceAll('-', ' ')), true);
+  assert.equal(coincideCodigo(viejo), false);
+  cerrar();
+  assert.deepEqual(await abrir('123456'), d);
+  assert.equal(codigoPendiente(), null);
+  assert.equal(coincideCodigo(nuevo), false);
+  assert.equal('recNuevo' in bd.m.get('sobre'), false);
+  cerrar();
+  await rechaza(recuperar(nuevo, '7654321'), ERR_CODIGO);
+  assert.deepEqual(await recuperar(viejo, '7654321'), d);
+  await borrarTodo();
+});
+
+test('nuevoCodigo + confirmarCodigo: el viejo deja de servir y el nuevo sirve', async () => {
+  const bd = indexedDBFalso();
+  globalThis.indexedDB = bd;
+  const viejo = await crear('123456', vacio());
+  await confirmarCodigo();
+  const nuevo = await nuevoCodigo();
+  await confirmarCodigo();
+  assert.equal('recNuevo' in bd.m.get('sobre'), false);
+  assert.equal(bd.m.get('sobre').recOk, true);
+  cerrar();
+  await rechaza(recuperar(viejo, '7654321'), ERR_CODIGO);
+  assert.deepEqual(await recuperar(nuevo, '7654321'), vacio());
+  await borrarTodo();
+});
+
+test('confirmarCodigo no promueve un código nuevo que pidió otra pestaña', async () => {
+  const bd = indexedDBFalso();
+  globalThis.indexedDB = bd;
+  await crear('123456', vacio());
+  await confirmarCodigo();
+  await nuevoCodigo();
+  const de_otra = structuredClone(bd.m.get('sobre'));
+  de_otra.recNuevo = { ...de_otra.recNuevo, salt: Buffer.alloc(16, 7).toString('base64') }; // otro recNuevo en disco
+  bd.m.set('sobre', de_otra);
+  await rechaza(confirmarCodigo(), 'Código desactualizado');
+  assert.deepEqual(bd.m.get('sobre').rec, de_otra.rec);
+  await borrarTodo();
+});
+
+test('dos abrir concurrentes de un v1: queda v2 y el código pendiente vigente funciona', async () => {
+  const bd = indexedDBFalso();
+  globalThis.indexedDB = bd;
+  const d = dd('2026-10-04');
+  bd.m.set('sobre', await cifrar('123456', d, IT));
+  const r = await Promise.all([abrir('123456'), abrir('123456')]);
+  assert.deepEqual(r, [d, d]);
+  assert.equal(bd.m.get('sobre').v, 2);
+  const codigo = codigoPendiente();
+  assert.match(codigo, RE_CODIGO);
+  await confirmarCodigo();
+  cerrar();
+  assert.deepEqual(await recuperar(codigo, '7654321'), d);
+  assert.deepEqual(await abrir('7654321'), d);
+  await borrarTodo();
+});
+
+test('sobre v2 sin recOk booleano o con recNuevo malformado: ERR_ARCHIVO', async () => {
+  const bd = indexedDBFalso();
+  globalThis.indexedDB = bd;
+  const codigo = await crear('123456', vacio());
+  const bueno = structuredClone(bd.m.get('sobre'));
+  cerrar();
+  const cambia = (f) => { const s = structuredClone(bueno); f(s); return s; };
+  for (const m of [
+    cambia((s) => { delete s.recOk; }),
+    cambia((s) => { s.recOk = 'true'; }),
+    cambia((s) => { s.recOk = 1; }),
+    cambia((s) => { s.recNuevo = 'x'; }),
+    cambia((s) => { s.recNuevo = { ...s.rec, ct: 'AAAA' }; }),
+    cambia((s) => { s.recNuevo = { ...s.rec, kdf: 'otro' }; }),
+  ]) {
+    bd.m.set('sobre', m);
+    await rechaza(abrir('123456'), ERR_ARCHIVO);
+    await rechaza(recuperar(codigo, '7654321'), ERR_ARCHIVO);
+  }
+  await borrarTodo();
+});
+
+test('validarDatos: perfil.modo opcional (ausente = mujer), solo mujer u hombre, siempre en la salida', () => {
+  const p = (o) => ({ ...datos(), perfil: { ciclosEnRango: 'si', excluido: false, ...o } });
+  assert.equal(validarDatos(p({})).perfil.modo, 'mujer');
+  assert.equal(validarDatos(p({ modo: 'mujer' })).perfil.modo, 'mujer');
+  assert.equal(validarDatos(p({ modo: 'hombre' })).perfil.modo, 'hombre');
+  for (const x of ['otro', '', null, 1, true, ['hombre']]) assert.throws(() => validarDatos(p({ modo: x })), { message: 'Archivo no válido' }, String(x));
 });

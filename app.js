@@ -2,20 +2,24 @@
 import * as ciclo from './ciclo.js';
 import * as almacen from './almacen.js';
 import { collar } from './collar.js';
+import { TEXTOS, OPCIONES_MODO } from './textos.js';
 
 // Anti-clickjacking: GitHub Pages no permite la cabecera, así que en un marco no se muestra ni arranca.
 const enMarco = window.top !== window.self;
 if (enMarco) document.documentElement.hidden = true;
 
 const $ = (id) => document.getElementById(id);
-const PANTALLAS = ['bienvenida', 'pin', 'preguntas', 'bloqueo', 'hoy', 'calendario', 'ajustes', 'error'];
+const PANTALLAS = ['bienvenida', 'modo', 'pin', 'codigo', 'preguntas', 'bloqueo', 'hoy', 'calendario', 'ajustes', 'error'];
 const TITULOS = { hoy: 'Hoy', calendario: 'Calendario', ajustes: 'Ajustes' };
 const LS_VISTO = 'ritmo-bienvenida';
 const LS_INTENTOS = 'ritmo-intentos';
 const BLOQUEO_MS = 5 * 60 * 1000;
 const RE_PIN = /^\d{6,8}$/;
 
-const state = { datos: null, hoy: null, mes: null, ocultoDesde: null };
+const state = { datos: null, hoy: null, mes: null, ocultoDesde: null, modo: null }; // modo: el elegido antes de que haya datos
+// Textos según quién usa Ritmo: el perfil guardado, o lo elegido en pantalla, o mujer.
+const modoActual = () => state.datos?.perfil.modo ?? state.modo ?? 'mujer';
+const t = (clave) => TEXTOS[modoActual()][clave];
 let temporizadorOculto = null;
 let confirmarTexto = '';
 
@@ -92,11 +96,10 @@ function radios(cont, name, leyenda, ayuda, opciones, valor) {
 
 function pintarPerfil(cont, pref, perfil) {
   cont.replaceChildren();
-  radios(cont, pref + '-ciclos', '¿Tus ciclos duran entre 26 y 32 días?',
+  radios(cont, pref + '-ciclos', t('qCiclos'),
     'Cuenta desde el primer día de una regla hasta el día anterior a la siguiente.',
     [['si', 'Sí'], ['no', 'No'], ['nose', 'No sé']], perfil && perfil.ciclosEnRango);
-  radios(cont, pref + '-excl', '¿Parto reciente, lactancia o anticonceptivo hormonal?',
-    'Parto en los últimos meses, estás dando pecho, o dejaste pastillas, inyección, implante o DIU hormonal hace menos de 3 meses.',
+  radios(cont, pref + '-excl', t('qExcl'), t('qExclAyuda'),
     [['si', 'Sí'], ['no', 'No']], perfil ? (perfil.excluido ? 'si' : 'no') : undefined);
 }
 
@@ -130,6 +133,7 @@ async function persistir(nuevo) {
 // ---- Render ----
 const TEXTO_ESTADO = {
   alto: 'Riesgo alto: usa condón',
+  muybajo: 'Riesgo muy bajo',
   bajo: 'Riesgo bajo',
   retraso: 'Retraso: considera una prueba de embarazo',
   'sin-datos': 'Faltan datos',
@@ -143,15 +147,9 @@ const cuentaEl = (tipo) => {
   return caja;
 };
 let collarAnimado = false; // el escalonado de las cuentas ocurre solo una vez por carga de página
-const CORTO = { alto: 'Riesgo alto', bajo: 'Riesgo bajo', retraso: 'Retraso', 'sin-datos': 'Faltan datos', 'no-aplica': 'No aplica' };
-const AVISO_CICLO = 'Uno de tus ciclos del último año duró fuera de 26 a 32 días. El método sigue aplicando, pero si pasa otra vez dejará de aplicar.';
-const MOTIVO = {
-  'sin-inicios': 'Anota el primer día de tu última regla para empezar.',
-  'faltan-ciclos': 'Se necesitan 2 ciclos completos seguidos de 26 a 32 días (3 inicios de regla).',
-  'perfil-no': 'Dijiste que tus ciclos no duran siempre entre 26 y 32 días. Usa otro método y consulta a un profesional de salud.',
-  excluido: 'Con parto reciente, lactancia o un anticonceptivo hormonal dejado hace poco, los ciclos cambian. Usa otro método y consulta a un profesional de salud.',
-  'fuera-de-rango': 'En el último año tuviste más de un ciclo fuera de 26 a 32 días. Usa otro método y consulta a un profesional de salud.',
-};
+const CORTO = { alto: 'Riesgo alto', muybajo: 'Muy bajo', bajo: 'Riesgo bajo', retraso: 'Retraso', 'sin-datos': 'Faltan datos', 'no-aplica': 'No aplica' };
+// Lo que dicen los lectores de pantalla (el texto corto "Muy bajo" solo se entiende con la cuenta a la vista).
+const LECTOR = { ...CORTO, muybajo: 'Riesgo muy bajo' };
 
 function renderHoy() {
   const { datos, hoy } = state;
@@ -161,7 +159,7 @@ function renderHoy() {
   $('tarjeta').className = 'tarjeta estado-' + est.tipo;
   // En retraso el collar va en neutro: lo importante es el aviso, no la ventana de un ciclo ya pasado.
   const v = ciclo.ventana(datos, hoy);
-  const svg = collar(est.diaCiclo, est.tipo === 'alto' || est.tipo === 'bajo', v);
+  const svg = collar(est.diaCiclo, ['alto', 'muybajo', 'bajo'].includes(est.tipo), v, ciclo.diasMuyBajo(datos, hoy));
   if (!collarAnimado) {
     collarAnimado = true;
     svg.classList.add('entra');
@@ -172,28 +170,32 @@ function renderHoy() {
     cuentas[cuentas.length - 1].addEventListener('animationend', () => svg.classList.remove('entra'), { once: true });
   }
   $('t-collar').replaceChildren(svg);
+  textosModo();
   $('t-estado').textContent = TEXTO_ESTADO[est.tipo];
   $('t-dia').textContent = est.diaCiclo ? `Día ${est.diaCiclo} del ciclo` : '';
-  $('t-detalle').textContent = est.tipo === 'alto' ? `Los días ${v.ini} a ${v.fin} del ciclo tienen riesgo alto.`
-    : est.tipo === 'bajo' ? `Fuera de los días ${v.ini} a ${v.fin} del ciclo.`
-    : est.tipo === 'retraso' ? 'Pasaron más de 32 días desde tu última regla. Considera una prueba de embarazo.'
-    : MOTIVO[ev.motivo] || '';
+  $('t-detalle').textContent = est.tipo === 'alto' ? `${t('alto')} Los días ${v.ini} a ${v.fin} del ciclo tienen riesgo alto.`
+    : est.tipo === 'muybajo' ? t(est.diaCiclo <= ciclo.DIAS_REGLA_SIN_RIESGO ? 'muybajoRegla' : 'muybajo')
+    : est.tipo === 'bajo' ? t('bajo')
+    : est.tipo === 'retraso' ? t('retraso')
+    : est.tipo === 'sin-datos' ? t('sinDatos')
+    : t('motivo')[ev.motivo] || '';
   // El retraso se muestra aunque el método no aplique: se explica el motivo debajo.
   const enDiasFijos = est.diaCiclo >= ciclo.DIAS_FIJOS_INI && est.diaCiclo <= ciclo.DIAS_FIJOS_FIN;
-  $('t-motivo').textContent = est.tipo === 'retraso' && !ev.aplica ? 'El método no aplica ahora. ' + (MOTIVO[ev.motivo] || '')
+  $('t-motivo').textContent = est.tipo === 'retraso' && !ev.aplica ? 'El método no aplica ahora. ' + (t('motivo')[ev.motivo] || '')
+    : est.tipo === 'sin-datos' && ev.motivo === 'faltan-ciclos' ? t('motivo')['faltan-ciclos']
     : est.tipo === 'bajo' && enDiasFijos ? 'Este día puede ser fértil según el Método de Días Fijos.' : '';
-  $('t-ventana').textContent = v.personal ? `Calculada con tus últimos ${v.ciclos} ciclos (${v.corto === v.largo ? `de ${v.corto}` : `de ${v.corto} a ${v.largo}`} días).`
-    : `Ventana general. Con 6 ciclos anotados se ajusta a los tuyos (llevas ${v.ciclos}).`;
+  $('t-ventana').textContent = v.personal ? t('ventanaPersonal')(v.ciclos, v.corto === v.largo ? `${v.corto}` : `${v.corto} a ${v.largo}`)
+    : t('ventanaGeneral')(v.ciclos);
   const av = $('hoy-aviso');
   av.hidden = ev.aviso !== 'un-ciclo-fuera';
-  av.textContent = av.hidden ? '' : AVISO_CICLO;
+  av.textContent = av.hidden ? '' : t('avisoCiclo');
   const sig = ciclo.proximos(datos, hoy, 8).slice(1);
   const ol = $('proximos');
   ol.replaceChildren();
   for (const d of sig) {
     const li = el('li');
     // Lectores: fecha completa y estado; a la vista solo la letra del día, el número y la cuenta.
-    li.append(el('span', 'sr', `${fecha(d.fecha, { weekday: 'long', day: 'numeric', month: 'long' })}, ${CORTO[d.tipo].toLowerCase()}`));
+    li.append(el('span', 'sr', `${fecha(d.fecha, { weekday: 'long', day: 'numeric', month: 'long' })}, ${LECTOR[d.tipo].toLowerCase()}`));
     const letra = el('span', 't-letra', fecha(d.fecha, { weekday: 'narrow' }));
     const num = el('span', 't-num', String(Number(d.fecha.slice(8))));
     letra.setAttribute('aria-hidden', 'true');
@@ -201,14 +203,15 @@ function renderHoy() {
     li.append(letra, num, cuentaEl(d.tipo));
     ol.append(li);
   }
-  // Resumen: el primer día alto de los 7; "sin días altos" solo si todos son bajos (con retraso o sin datos no se afirma nada).
+  // Resumen: el primer día alto de los 7; "sin días altos" solo si todos son bajos o muy bajos (con retraso o sin datos no se afirma nada).
   const alto = sig.find((d) => d.tipo === 'alto');
   const rs = $('proximos-resumen');
-  rs.textContent = alto ? `Próximo día de riesgo alto: ${fecha(alto.fecha, { weekday: 'long', day: 'numeric' })}`
-    : sig.every((d) => d.tipo === 'bajo') ? 'Sin días de riesgo alto en los próximos 7 días' : '';
+  rs.textContent = alto ? `¡Pilas! Próximo día de riesgo alto: ${fecha(alto.fecha, { weekday: 'long', day: 'numeric' })}`
+    : sig.every((d) => d.tipo === 'bajo' || d.tipo === 'muybajo') ? 'Esta semana no hay días de riesgo alto' : '';
   rs.hidden = !rs.textContent;
 }
 
+const CAL_MARCA = { alto: 'Riesgo alto', muybajo: 'Riesgo muy bajo', bajo: 'Riesgo bajo', retraso: 'Retraso' };
 function renderCalendario() {
   const { datos, hoy } = state;
   const [y, m] = state.mes.split('-').map(Number);
@@ -233,7 +236,7 @@ function renderCalendario() {
       if (datos.inicios.includes(iso)) { tipo = 'inicio'; marca = 'Regla'; }
       else if (iso <= limite && datos.inicios.length && iso >= datos.inicios[0]) {
         const t = ciclo.estadoDia(datos, iso, hoy).tipo;
-        if (t === 'alto' || t === 'bajo' || t === 'retraso') { tipo = t; marca = t === 'retraso' ? 'Retraso' : 'Riesgo ' + t; }
+        if (t in CAL_MARCA) { tipo = t; marca = CAL_MARCA[t]; }
       }
       // La cuenta dice el estado a la vista; el texto queda para lectores de pantalla.
       if (tipo) td.append(cuentaEl(tipo), el('span', 'sr', marca));
@@ -265,22 +268,39 @@ function renderInicios() {
   }
 }
 
+// Pone los textos fijos del HTML que cambian con el modo.
+function textosModo() {
+  $('btn-hoy').textContent = t('btnHoy');
+  $('btn-otro').textContent = t('btnOtro');
+  $('dia-titulo').textContent = t('diaTitulo');
+  $('lbl-fecha-regla').textContent = t('qFecha');
+  $('exc-texto').textContent = t('excTexto');
+  $('exc-falto').textContent = t('excFalto');
+  $('aj-pareja').hidden = modoActual() !== 'hombre';
+}
+
 function renderTodo() {
   renderHoy();
   renderCalendario();
   pintarPerfil($('aj-perfil'), 'aj', state.datos.perfil);
+  pintarModo($('aj-modo'), 'aj-modo', modoActual());
   $('fecha-regla').max = state.hoy;
   $('dia-fecha').max = state.hoy;
 }
 
+function pintarModo(cont, name, valor) {
+  cont.replaceChildren();
+  radios(cont, name, 'Quién usa Ritmo', null, OPCIONES_MODO, valor);
+}
+
 function limpiarPantallas() {
-  for (const id of ['proximos', 'cal-cuerpo', 'lista-inicios', 'q-perfil', 'aj-perfil', 't-collar']) $(id).replaceChildren();
-  for (const id of ['proximos-resumen', 'hoy-fecha', 't-estado', 't-dia', 't-detalle', 't-ventana', 't-motivo','hoy-aviso', 'mes-titulo', 'cal-caption', 'q-error', 'aj-error', 'dia-error', 'imp-error', 'exp-error', 'conf-error']) $(id).textContent = '';
+  for (const id of ['proximos', 'cal-cuerpo', 'lista-inicios', 'q-perfil', 'aj-perfil', 'aj-modo', 't-collar']) $(id).replaceChildren();
+  for (const id of ['proximos-resumen', 'hoy-fecha', 't-estado', 't-dia', 't-detalle', 't-ventana', 't-motivo','hoy-aviso', 'mes-titulo', 'cal-caption', 'q-error', 'aj-error', 'dia-error', 'imp-error', 'exp-error', 'conf-error', 'cod-valor', 'cod-error', 'olv-error']) $(id).textContent = '';
   limpiarInvalidos();
   $('tarjeta').className = 'tarjeta';
   $('hoy-aviso').hidden = true;
   $('proximos-resumen').hidden = true;
-  for (const id of ['fecha-regla', 'dia-fecha', 'pin1', 'pin2', 'imp-frase', 'imp-archivo', 'exp-frase1', 'exp-frase2', 'conf-campo']) $(id).value = '';
+  for (const id of ['fecha-regla', 'dia-fecha', 'pin1', 'pin2', 'imp-frase', 'imp-archivo', 'exp-frase1', 'exp-frase2', 'conf-campo', 'cod-ultimo', 'olv-codigo', 'olv-pin1', 'olv-pin2']) $(id).value = '';
   for (const d of document.querySelectorAll('dialog')) if (d.open) d.close('');
 }
 
@@ -296,9 +316,9 @@ async function registrarInicio(iso) {
   renderTodo();
   const pregunta = ciclo.preguntaPendiente(state.datos, hoy, iso);
   let texto = `Anotado: la regla empezó el ${fmtLarga(iso)}.`;
-  if (!pregunta && ciclo.cicloFuera(state.datos, hoy, iso)?.falto) texto += ' ¿Te faltó anotar una regla? Si es así, agrégala en el calendario.';
+  if (!pregunta && ciclo.cicloFuera(state.datos, hoy, iso)?.falto) texto += ' ' + t('excFalto');
   texto += ` Hoy: ${TEXTO_ESTADO[ciclo.estadoDia(state.datos, state.hoy, state.hoy).tipo]}.`;
-  if (ciclo.evaluar(state.datos, state.hoy).aviso === 'un-ciclo-fuera') texto += ' ' + AVISO_CICLO;
+  if (ciclo.evaluar(state.datos, state.hoy).aviso === 'un-ciclo-fuera') texto += ' ' + t('avisoCiclo');
   msg(texto);
   return { pregunta: pregunta && { ...pregunta, iso } };
 }
@@ -362,6 +382,21 @@ function confirmar({ titulo, texto, ok, escribir }) {
   });
 }
 
+// ---- Código de recuperación ----
+let despuesCodigo = null;
+// Muestra el código pendiente (si lo hay) y, al confirmarlo, sigue con `sigue`.
+function mostrarCodigo(sigue) {
+  const c = almacen.codigoPendiente();
+  if (!c) { sigue(); return; }
+  despuesCodigo = sigue;
+  const v = $('cod-valor');
+  v.replaceChildren(...c.split('-').map((g, i) => el('span', 'g', i < 4 ? g + '-' : g)));
+  $('cod-ultimo').value = '';
+  $('cod-error').textContent = '';
+  limpiarInvalidos();
+  mostrar('codigo');
+}
+
 // ---- Bloqueo ----
 let intentos = { n: 0, hasta: 0 };
 // Se relee en cada envío: otra pestaña pudo sumar intentos o desbloquear.
@@ -394,6 +429,16 @@ function iniciarCuenta() {
   if (!cuenta && restanteMs() > 0) cuenta = setInterval(actualizarEspera, 1000);
 }
 
+// Suma un intento fallido (PIN o código comparten contador) y devuelve el texto a mostrar.
+function falloIntento(texto) {
+  cargarIntentos(); // por si otra pestaña falló mientras tanto
+  intentos.n += 1;
+  const w = almacen.esperaMs(intentos.n);
+  intentos.hasta = w ? Date.now() + w : 0;
+  guardarIntentos();
+  return w ? `Demasiados intentos. Espera ${Math.ceil(w / 1000)} s.` : texto;
+}
+
 function bloquear() {
   almacen.cerrar();
   state.datos = null;
@@ -408,6 +453,7 @@ function entrar() {
   state.hoy = ciclo.hoyISO();
   state.mes = state.hoy.slice(0, 7);
   if (!state.datos.inicios.length) {
+    textosModo();
     pintarPerfil($('q-perfil'), 'q', null); // ninguna respuesta marcada de antemano
     $('fecha-regla').max = state.hoy;
     mostrar('preguntas');
@@ -420,13 +466,14 @@ function entrar() {
 }
 
 function refrescarDia() {
-  if (!state.datos || ciclo.hoyISO() === state.hoy) return;
+  if (!state.datos || !state.hoy || ciclo.hoyISO() === state.hoy) return; // sin hoy: aún en la pantalla del código, entrar() no ha corrido
   state.hoy = ciclo.hoyISO();
   renderTodo();
 }
 
 // ---- Eventos ----
-$('btn-entendido').addEventListener('click', () => { ls('set', LS_VISTO, '1'); mostrar('pin'); });
+$('btn-entendido').addEventListener('click', () => { ls('set', LS_VISTO, '1'); mostrar('modo'); });
+for (const b of document.querySelectorAll('#p-modo [data-modo]')) b.addEventListener('click', () => { state.modo = b.dataset.modo; mostrar('pin'); });
 
 $('form-pin').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -435,7 +482,7 @@ $('form-pin').addEventListener('submit', async (e) => {
   err.textContent = '';
   if (!RE_PIN.test(a)) { fallo($('pin1'), err, 'El PIN debe tener solo números, de 6 a 8 dígitos.'); return; }
   if (a !== $('pin2').value) { fallo($('pin2'), err, 'Los dos PIN no coinciden.'); return; }
-  const vacio = { v: 1, inicios: [], perfil: { ciclosEnRango: 'nose', excluido: false } };
+  const vacio = { v: 1, inicios: [], perfil: { ciclosEnRango: 'nose', excluido: false, modo: state.modo ?? 'mujer' } };
   try { await almacen.crear(a, vacio); } catch (ex) {
     $('pin1').value = ''; $('pin2').value = '';
     if (ex && ex.message === 'Ya hay datos') { mostrar('bloqueo'); iniciarCuenta(); return; }
@@ -445,7 +492,24 @@ $('form-pin').addEventListener('submit', async (e) => {
   $('pin1').value = ''; $('pin2').value = '';
   try { navigator.storage?.persist?.()?.catch(() => {}); } catch { /* sin almacenamiento persistente: no pasa nada */ }
   state.datos = vacio;
-  entrar();
+  mostrarCodigo(entrar);
+});
+
+$('form-codigo').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const c = almacen.codigoPendiente();
+  const err = $('cod-error');
+  err.textContent = '';
+  if (c && !almacen.coincideCodigo($('cod-ultimo').value)) {
+    fallo($('cod-ultimo'), err, 'No coincide con el código. Revisa lo que anotaste.');
+    return;
+  }
+  try { await almacen.confirmarCodigo(); } catch { fallo($('cod-ultimo'), err, 'No se pudo guardar. Intenta de nuevo.'); return; }
+  $('cod-valor').replaceChildren();
+  $('cod-ultimo').value = '';
+  const sigue = despuesCodigo;
+  despuesCodigo = null;
+  if (sigue && state.datos) sigue();
 });
 
 $('form-preguntas').addEventListener('submit', async (e) => {
@@ -453,10 +517,10 @@ $('form-preguntas').addEventListener('submit', async (e) => {
   const err = $('q-error');
   const f = $('fecha-regla').value;
   const perfil = leerPerfil($('q-perfil'), 'q');
-  if (!almacen.fechaReal(f) || f > state.hoy) { fallo($('fecha-regla'), err, 'Elige la fecha en que empezó tu última regla (no puede ser futura).'); return; }
+  if (!almacen.fechaReal(f) || f > state.hoy) { fallo($('fecha-regla'), err, t('qFechaError')); return; }
   if (!perfil) { fallo(primerSinResponder($('q-perfil'), 'q'), err, 'Responde las dos preguntas.'); return; }
   err.textContent = '';
-  if (await persistir({ ...state.datos, inicios: [f], perfil })) { renderTodo(); mostrar('hoy'); }
+  if (await persistir({ ...state.datos, inicios: [f], perfil: { ...perfil, modo: modoActual() } })) { renderTodo(); mostrar('hoy'); }
 });
 
 $('form-bloqueo').addEventListener('submit', async (e) => {
@@ -473,18 +537,11 @@ $('form-bloqueo').addEventListener('submit', async (e) => {
     intentos = { n: 0, hasta: 0 };
     guardarIntentos();
     $('pin-bloqueo').value = '';
-    entrar();
+    mostrarCodigo(entrar); // solo hay código pendiente si se migró un almacén v1
   } catch (ex) {
     $('pin-bloqueo').value = '';
     let texto = 'No se pudieron abrir los datos.';
-    if (ex && ex.message === almacen.ERR_PIN) {
-      cargarIntentos(); // por si otra pestaña falló mientras tanto
-      intentos.n += 1;
-      const w = almacen.esperaMs(intentos.n);
-      intentos.hasta = w ? Date.now() + w : 0;
-      guardarIntentos();
-      texto = w ? `Demasiados intentos. Espera ${Math.ceil(w / 1000)} s.` : 'PIN incorrecto.';
-    }
+    if (ex && ex.message === almacen.ERR_PIN) texto = falloIntento('PIN incorrecto.');
     fallo($('pin-bloqueo'), err, texto);
     iniciarCuenta();
   } finally {
@@ -492,7 +549,49 @@ $('form-bloqueo').addEventListener('submit', async (e) => {
   }
 });
 
-$('btn-olvide').addEventListener('click', () => borrarTodo('Si olvidaste el PIN, la única salida es borrar todo y empezar de nuevo. Los datos no se pueden recuperar.'));
+$('btn-olvide').addEventListener('click', () => {
+  $('olv-error').textContent = '';
+  limpiarInvalidos();
+  $('dlg-olvide').showModal();
+});
+$('olv-cancelar').addEventListener('click', () => $('dlg-olvide').close(''));
+$('olv-borrar').addEventListener('click', () => $('dlg-olvide').close('borrar'));
+$('dlg-olvide').addEventListener('close', () => {
+  for (const c of ['olv-codigo', 'olv-pin1', 'olv-pin2']) $(c).value = '';
+  const r = $('dlg-olvide').returnValue;
+  if (r === 'borrar') borrarTodo('Si olvidaste el PIN y no tienes el código, la única salida es borrar todo y empezar de nuevo. Los datos no se pueden recuperar.');
+  else if (r !== 'ok' && !state.datos) $('btn-olvide').focus();
+});
+$('olv-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const err = $('olv-error');
+  err.textContent = '';
+  cargarIntentos();
+  if (restanteMs() > 0) { err.textContent = `Faltan ${Math.ceil(restanteMs() / 1000)} s para volver a intentar.`; return; }
+  const codigo = $('olv-codigo').value;
+  const a = $('olv-pin1').value;
+  if (!codigo.trim()) { fallo($('olv-codigo'), err, 'Escribe tu código de recuperación.'); return; }
+  if (!RE_PIN.test(a)) { fallo($('olv-pin1'), err, 'El PIN debe tener solo números, de 6 a 8 dígitos.'); return; }
+  if (a !== $('olv-pin2').value) { fallo($('olv-pin2'), err, 'Los dos PIN no coinciden.'); return; }
+  $('olv-ok').disabled = true;
+  try {
+    state.datos = await almacen.recuperar(codigo, a);
+  } catch (ex) {
+    const m = ex && ex.message;
+    if (m === almacen.ERR_CODIGO) { fallo($('olv-codigo'), err, falloIntento('Código incorrecto.')); iniciarCuenta(); }
+    else if (m === almacen.ERR_CODIGO_FORMATO) fallo($('olv-codigo'), err, 'El código tiene 20 letras y números, por ejemplo ABCD-EFGH-JKMN-PQRS-TVWX.');
+    else fallo($('olv-codigo'), err, 'No se pudieron abrir los datos.');
+    return;
+  } finally {
+    $('olv-ok').disabled = false;
+  }
+  intentos = { n: 0, hasta: 0 };
+  guardarIntentos();
+  $('dlg-olvide').close('ok');
+  $('pin-bloqueo').value = '';
+  entrar();
+  msgVisible('Entraste con el código de recuperación. Tu PIN nuevo ya funciona.');
+});
 
 $('btn-hoy').addEventListener('click', async () => {
   refrescarDia(); // tras la medianoche, state.hoy puede ser el día anterior
@@ -540,7 +639,29 @@ $('form-ajustes').addEventListener('submit', async (e) => {
   const perfil = leerPerfil($('aj-perfil'), 'aj');
   err.textContent = '';
   if (!perfil) { fallo(primerSinResponder($('aj-perfil'), 'aj'), err, 'Responde las dos preguntas.'); return; }
-  if (await persistir({ ...state.datos, perfil: { ...perfil, revisado: state.datos.perfil.revisado } })) { renderTodo(); msg('Respuestas guardadas.'); }
+  if (await persistir({ ...state.datos, perfil: { ...perfil, modo: modoActual(), revisado: state.datos.perfil.revisado } })) { renderTodo(); msg('Respuestas guardadas.'); }
+});
+
+$('form-modo').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const modo = $('aj-modo').querySelector('input:checked')?.value;
+  if (!modo) return;
+  if (await persistir({ ...state.datos, perfil: { ...state.datos.perfil, modo } })) { renderTodo(); msg('Modo guardado. Tus datos siguen igual.'); }
+});
+
+// Borra los inicios y el perfil de la pareja actual y vuelve a las preguntas; el PIN y el código de recuperación no se tocan.
+$('btn-pareja').addEventListener('click', async () => {
+  const ok = await confirmar({
+    titulo: '¿Cambiar de pareja?',
+    texto: 'Se borran los inicios de regla y las respuestas de la pareja actual. Tu PIN y tu código de recuperación se conservan. Ritmo vuelve a hacer las preguntas iniciales.',
+    ok: 'Cambiar de pareja',
+    escribir: 'BORRAR',
+  });
+  if (!ok || !state.datos) return;
+  if (!(await persistir({ v: 1, inicios: [], perfil: { ciclosEnRango: 'nose', excluido: false, modo: 'hombre' } }))) return;
+  $('fecha-regla').value = '';
+  entrar();
+  msgVisible('Listo. Anota los datos de la nueva pareja.');
 });
 
 // Casilla "Mostrar la frase": alterna el tipo de los campos de frase del diálogo.
@@ -625,6 +746,16 @@ $('imp-form').addEventListener('submit', async (e) => {
 });
 
 $('btn-bloquear').addEventListener('click', bloquear);
+$('btn-codigo-nuevo').addEventListener('click', async () => {
+  const ok = await confirmar({
+    titulo: '¿Crear un código nuevo?',
+    texto: 'El código anterior dejará de servir en este teléfono cuando anotes el nuevo.',
+    ok: 'Crear código nuevo',
+  });
+  if (!ok || !state.datos) return;
+  try { await almacen.nuevoCodigo(); } catch { msgVisible('No se pudo crear el código.'); return; }
+  mostrarCodigo(() => { mostrar('ajustes'); msgVisible('Código nuevo guardado. El anterior ya no sirve en este teléfono.'); });
+});
 $('btn-borrar').addEventListener('click', () => borrarTodo('Se eliminan todos tus datos de este dispositivo. No se puede deshacer.'));
 
 async function borrarTodo(texto) {
@@ -632,6 +763,7 @@ async function borrarTodo(texto) {
   if (!ok) return;
   try { await almacen.borrarTodo(); } catch { msgVisible('No se pudo borrar.'); return; }
   state.datos = null;
+  state.modo = null;
   intentos = { n: 0, hasta: 0 };
   guardarIntentos();
   ls('del', LS_VISTO);
@@ -667,7 +799,7 @@ setInterval(() => { if (!document.hidden) refrescarDia(); }, 60000);
 
 // ---- Inicio ----
 async function iniciar() {
-  $('b-collar').append(collar(null, true, { ini: 11, fin: 17 }));
+  $('b-collar').append(collar(null, true, { ini: 11, fin: 17 }, { hastaIni: 8, desde: 19 }));
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
   }
@@ -678,6 +810,6 @@ async function iniciar() {
     return;
   }
   if (hay) { mostrar('bloqueo'); iniciarCuenta(); }
-  else mostrar(ls('get', LS_VISTO) ? 'pin' : 'bienvenida');
+  else mostrar(ls('get', LS_VISTO) ? 'modo' : 'bienvenida');
 }
 if (!enMarco) iniciar();

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  ciclos, evaluar, estadoDia, proximos, hoyISO, sumarDias, diasEntre, preguntaPendiente, ventana,
+  ciclos, evaluar, estadoDia, proximos, hoyISO, sumarDias, diasEntre, preguntaPendiente, ventana, diasMuyBajo,
 } from '../ciclo.js';
 
 const mk = (inicios, ciclosEnRango = 'si', excluido = false) =>
@@ -21,7 +21,7 @@ test('fechas: suma, diferencia, bisiesto y cruce de año', () => {
 
 test('día del ciclo: 1, 10, 11, 17, 18, 32 y 33', () => {
   const datos = mk(['2026-09-03', '2026-10-01']);
-  const casos = [[1, 'bajo'], [10, 'bajo'], [11, 'alto'], [17, 'alto'], [18, 'bajo'], [32, 'bajo'], [33, 'retraso']];
+  const casos = [[1, 'muybajo'], [8, 'muybajo'], [9, 'bajo'], [10, 'bajo'], [11, 'alto'], [17, 'alto'], [18, 'bajo'], [19, 'muybajo'], [32, 'muybajo'], [33, 'retraso']];
   for (const [dia, tipo] of casos) {
     const hoy = sumarDias('2026-10-01', dia - 1);
     assert.deepEqual(estadoDia(datos, hoy, hoy), { fecha: hoy, tipo, diaCiclo: dia }, `día ${dia}`);
@@ -130,7 +130,7 @@ test('proximos devuelve 8 días consecutivos y respeta n', () => {
   const p = proximos(datos, '2026-10-05');
   assert.equal(p.length, 8);
   assert.deepEqual(p.map((d) => d.fecha), Array.from({ length: 8 }, (_, i) => sumarDias('2026-10-05', i)));
-  assert.deepEqual(p.map((d) => d.tipo), ['bajo', 'bajo', 'bajo', 'bajo', 'bajo', 'bajo', 'alto', 'alto']);
+  assert.deepEqual(p.map((d) => d.tipo), ['muybajo', 'muybajo', 'muybajo', 'muybajo', 'bajo', 'bajo', 'alto', 'alto']);
   assert.equal(proximos(datos, '2026-10-05', 3).length, 3);
 });
 
@@ -265,4 +265,43 @@ test('estadoDia: día 10 es alto con ventana 10-17 y bajo con la fija', () => {
   assert.equal(dia10(seis, sumarDias('2026-11-20', 9)), 'alto');
   const cinco = mk(conDuraciones('2026-11-20', [28, 28, 28, 28, 28]));
   assert.equal(dia10(cinco, sumarDias('2026-11-20', 9)), 'bajo');
+});
+
+// Tipos de los días 1 a 33 de un ciclo que empieza en `ini`, evaluados con hoy = ese día.
+const tiposCiclo = (datos, ini, dias) => dias.map((d) => { const f = sumarDias(ini, d - 1); return estadoDia(datos, f, f).tipo; });
+
+test('riesgo muy bajo: ventana general, días 1-8 y 19-32', () => {
+  const datos = mk(['2026-09-03', '2026-10-01']);
+  const rango = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+  const t = (a, b) => tiposCiclo(datos, '2026-10-01', rango(a, b));
+  assert.deepEqual(t(1, 8), Array(8).fill('muybajo'));
+  assert.deepEqual(t(9, 10), ['bajo', 'bajo']);
+  assert.deepEqual(t(11, 17), Array(7).fill('alto'));
+  assert.deepEqual(t(18, 18), ['bajo']);
+  assert.deepEqual(t(19, 32), Array(14).fill('muybajo'));
+  assert.deepEqual(t(33, 33), ['retraso']);
+  assert.deepEqual(diasMuyBajo(datos, '2026-10-01'), { hastaIni: 8, desde: 19 });
+});
+
+test('riesgo muy bajo: ventana personal usa el ciclo más corto menos 7', () => {
+  const datos = mk(conDuraciones('2026-11-20', [28, 28, 28, 28, 28, 28])); // ventana 10-17
+  const ini = datos.inicios.at(-1);
+  const hoy = (d) => sumarDias(ini, d - 1);
+  const tipo = (d) => estadoDia(datos, hoy(d), hoy(d)).tipo;
+  assert.deepEqual(diasMuyBajo(datos, hoy(1)), { hastaIni: 8, desde: 21 });
+  assert.deepEqual([8, 9, 10, 20, 21].map(tipo), ['muybajo', 'bajo', 'alto', 'bajo', 'muybajo']);
+});
+
+test('riesgo muy bajo: si la ventana empieza en 7, los días 7 y 8 son altos', () => {
+  const datos = mk(conDuraciones('2026-11-20', [28, 25, 28, 28, 28, 28])); // ventana 7-17
+  const ini = datos.inicios.at(-1);
+  const tipo = (d) => { const f = sumarDias(ini, d - 1); return estadoDia(datos, f, f).tipo; };
+  assert.deepEqual([6, 7, 8, 17, 18].map(tipo), ['muybajo', 'alto', 'alto', 'alto', 'muybajo']);
+});
+
+test('riesgo muy bajo: perfil "no" o excluido siguen en no-aplica', () => {
+  const base = ['2026-09-03', '2026-10-01'];
+  assert.equal(estadoDia(mk(base, 'no'), '2026-10-03', '2026-10-03').tipo, 'no-aplica');
+  const excl = { ...mk(base), perfil: { ciclosEnRango: 'si', excluido: true } };
+  assert.equal(estadoDia(excl, '2026-10-03', '2026-10-03').tipo, 'no-aplica');
 });

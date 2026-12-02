@@ -1,8 +1,8 @@
 /* Ritmo: trabajador sin conexión. Guarda la app en el dispositivo para que abra sin internet.
    Los datos de la usuaria NO pasan por aquí: viven cifrados en IndexedDB. */
-const VERSION = '2026.12.01-13'; // cambiarla en cada publicación: es lo único que dispara la actualización
+const VERSION = '2026.12.01-19'; // cambiarla en cada publicación: es lo único que dispara la actualización
 const CACHE = 'ritmo-' + VERSION;
-const FILES = ['./', './index.html', './estilos.css', './app.js', './ciclo.js', './almacen.js', './collar.js', './manifest.webmanifest', './icon.svg',
+const FILES = ['./', './index.html', './estilos.css', './app.js', './ciclo.js', './almacen.js', './collar.js', './textos.js', './manifest.webmanifest', './icon.svg',
   './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
