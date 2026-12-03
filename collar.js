@@ -1,6 +1,6 @@
 // El collar de cuentas de la pantalla Hoy: un ciclo de 32 días en círculo, una cuenta por día.
 // Es solo dibujo (aria-hidden): el estado y el día ya se dicen en texto en la tarjeta.
-import { MAX_CICLO } from './ciclo.js';
+import { MAX_CICLO, tipoDiaCiclo } from './ciclo.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 
@@ -30,13 +30,14 @@ export function collar(diaCiclo, activo, ventana, muyBajo) {
   svg.append(defs);
   for (let d = 1; d <= MAX_CICLO; d++) {
     const a = ((d - 1) / MAX_CICLO) * 2 * Math.PI - Math.PI / 2; // día 1 arriba, en sentido horario
-    const fertil = d >= ventana.ini && d <= ventana.fin;
-    const tipo = !activo ? 'apagada' : d === 1 ? 'regla' : fertil ? 'alto' : d <= muyBajo.hastaIni || d >= muyBajo.desde ? 'muybajo' : 'bajo';
+    const nivel = tipoDiaCiclo(d, ventana, muyBajo);
+    // El día 1 se pinta como regla solo si no cae en la ventana de riesgo alto.
+    const tipo = !activo ? 'apagada' : d === 1 && nivel !== 'alto' ? 'regla' : nivel;
     const paso = diaCiclo == null ? '' : d < diaCiclo ? ' pasada' : d === diaCiclo ? ' hoy' : '';
     const cuenta = svgEl('circle', {
       cx: (100 + 84 * Math.cos(a)).toFixed(2),
       cy: (100 + 84 * Math.sin(a)).toFixed(2),
-      r: d === diaCiclo ? 9 : fertil ? 6.5 : 4.5,
+      r: d === diaCiclo ? 9 : nivel === 'alto' ? 6.5 : nivel === 'muybajo' ? 4.5 : 3.5, // el tamaño también distingue los niveles
       class: `cuenta ${tipo}${paso}`,
     });
     // El CSS pone el color plano; el degradado propio va por CSSOM (la CSP lo permite, el atributo style no).

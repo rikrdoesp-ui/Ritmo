@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "PWA local para el Método de Días Fijos. Sin cuenta, sin servidor, datos cifrados en el teléfono.",
+  "description": "PWA local para ver días de riesgo alto y bajo de embarazo según el ciclo. Sin cuenta, sin servidor, datos cifrados en el teléfono.",
   "scripts": {
     "test": "node --test \"tests/*.test.mjs\""
   },

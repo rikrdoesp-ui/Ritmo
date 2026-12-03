@@ -70,7 +70,7 @@ index.html        estructura, CSP, carga app.js como módulo
 estilos.css       estilos (claro y oscuro)
 app.js            interfaz; importa ciclo.js y almacen.js
 ciclo.js          lógica pura del método (sin DOM, sin red, sin almacenamiento)
-textos.js         tabla TEXTOS por modo (mujer/hombre), sin DOM; app.js la importa y tests/textos.test.mjs la prueba
+textos.js         tabla TEXTOS por modo (mujer/hombre), tablas comunes (TEXTO_ESTADO, CORTO, LECTOR) y textosHoy; sin DOM; app.js la importa y tests/textos.test.mjs la prueba
 almacen.js        cifrado + IndexedDB + exportar/importar
 sw.js             service worker (sin conexión), mismo patrón que Vigía
 manifest.webmanifest, icon-192.png, icon-512.png, icon-maskable-512.png, apple-touch-icon.png
@@ -143,6 +143,22 @@ export function proximos(datos, hoy, n = 8)
 // `iso` (por defecto el último <= hoy) cierra y parte; pregunta si alguno está fuera de 26-32,
 // excluido es false y perfil.revisado !== iso. falto: alguno dura más de 32 días.
 export function preguntaPendiente(datos, hoy, iso)
+
+// Fecha anotada más cercana a iso (antes o después, distinta de iso) a menos de `umbral` días, o null.
+export function inicioCercano(inicios, iso, umbral = 20)
+
+// Inicios ordenados, sin repetidos y <= hoy (los futuros son un error de datos y se ignoran).
+export function validos(inicios, hoy)
+
+// Nivel de un día del ciclo: 'alto' | 'muybajo' | 'bajo'. ventana = { ini, fin }, muyBajo = { hastaIni, desde }.
+// Lo usan estadoDia y collar.js, para que el collar y la tarjeta nunca discrepen.
+export function tipoDiaCiclo(d, ventana, muyBajo)
+
+// Anota un inicio sin tocar el arreglo recibido: { error } | { cercano } | { inicios } (nuevo, ordenado).
+// Revisa fecha real y no futura, repetida, tope `max` (almacen.MAX_INICIOS, por defecto 500; no aplica al reemplazar)
+// y cercanía (inicioCercano, salvo con { nueva: true } o { reemplaza }). { reemplaza }: cambia esa fecha por iso.
+// Usa su propia validación de fecha real: ciclo.js no importa almacen.js.
+export function anotar(inicios, iso, hoy, { reemplaza, nueva, max } = {})
 ```
 
 Reglas de `estadoDia`:
@@ -152,6 +168,8 @@ Reglas de `estadoDia`:
   `sin-inicios` o `faltan-ciclos`), con diaCiclo null.
 - diaCiclo dentro de `ventana(datos, hoy)` (`ini` a `fin`, por defecto 11-17): `'alto'`; si no, 1 a 8 o desde `diasMuyBajo`
   hasta 32: `'muybajo'`; el resto hasta 32: `'bajo'`; mayor que 32: `'retraso'`.
+- El nivel de cada día sale de `tipoDiaCiclo`. En el collar, el día 1 se pinta como regla solo si no es 'alto' (con una ventana
+  que empieza en 1 gana el alto).
 - Para fechas futuras se usa el último inicio registrado (no se predice la siguiente regla).
   Con una ventana de 7 días esto nunca marca como bajo un día fértil del ciclo siguiente.
 - Un inicio con fecha futura es un error de datos: se ignora en `evaluar`.
@@ -162,6 +180,20 @@ Reglas de `estadoDia`:
 // SVG del collar de la tarjeta Hoy. ventana = { ini, fin } (ciclo.ventana); agranda las cuentas de ini a fin.
 export function collar(diaCiclo, activo, ventana, muyBajo) // muyBajo = { hastaIni, desde } (ciclo.diasMuyBajo)
 ```
+
+El collar de la bienvenida usa `ciclo.ventana` y `ciclo.diasMuyBajo` con datos vacíos. Radios: hoy 9, alto 6.5, muy bajo 4.5, bajo 3.5
+(el tamaño distingue los niveles, no solo el color).
+
+## Contrato de `textos.js` (parte pura)
+
+```js
+export const TEXTO_ESTADO, CORTO, LECTOR   // tablas comunes a los dos modos (LECTOR: lo que leen los lectores de pantalla)
+// Lo que muestra la tarjeta de Hoy: { estado, detalle, motivo, ventana }. est = estadoDia de hoy, ev = evaluar, ventana = ciclo.ventana.
+// sin-datos y no-aplica usan t.motivo[ev.motivo] como detalle (no hay texto "sin datos" aparte); motivo solo se llena con
+// retraso sin método aplicable o con un día bajo entre 8 y 19.
+export function textosHoy(modo, est, ev, ventana)
+```
+La prueba de palabras prohibidas ("seguro", "no hay riesgo", sexo del bebé) recorre TEXTOS y esas tres tablas.
 
 ## Contrato de `almacen.js`
 
@@ -191,7 +223,9 @@ export async function borrarTodo()
 export async function exportarBlob(datos, frase) // Blob JSON: cifrar(frase, datos) v1 con ITER; frase validada
 export async function importar(file, frase)  // valida tamaño (<= 1 MB), descifra con la frase,
                                              // guarda con la sesión abierta (el PIN y el código no cambian), -> datos
-export function validarFrase(frase)          // true si tiene 10 a 200 caracteres (cuenta caracteres reales, no bytes)
+export function validarFrase(frase)          // true si tiene 12 a 200 caracteres (cuenta caracteres reales, no bytes)
+export function avisoFrase(frase)            // null o texto de advertencia (frase de una sola palabra o solo dígitos); no bloquea
+export async function actualizar(cambiar)    // dentro del candado lee los datos del disco, aplica cambiar(datos) (devuelve los nuevos o lanza) y guarda; devuelve los nuevos
 export const ERR_FRASE                       // 'Frase incorrecta' (fallo de AES-GCM al importar)
 ```
 
@@ -239,7 +273,7 @@ llave derivada del PIN y otra con la llave derivada de un código de recuperaci�
   (el contador vive en localStorage: frena a la persona, no a quien copie la base de datos; ahí lo que protege es PBKDF2).
 
 Copia cifrada con frase (decisión de Ricardo, 1-dic-2026): el PIN solo protege el uso diario
-dentro del teléfono. La copia que sale del teléfono se cifra con una frase aparte de 10 caracteres
+dentro del teléfono. La copia que sale del teléfono se cifra con una frase aparte de 12 caracteres
 o más, porque con 6-8 dígitos un archivo robado se descifra en horas con una tarjeta gráfica.
 La frase no se guarda en ningún lado. `exportarBlob` e `importar` exigen sesión abierta.
 
@@ -279,17 +313,36 @@ Pantallas:
    lo hay y, si no aplica, el motivo en palabras simples y la sugerencia de otro método.
 6. Calendario: mes con navegación; marca inicios registrados, estados pasados según los inicios y
    hasta 7 días hacia adelante (después, sin predicción). Lista de inicios con opción de borrar uno
-   (con confirmación).
+   (con confirmación) y otra de cambiar su fecha (abre el diálogo de fecha precargado y reemplaza esa
+   fecha; valida igual: real, no futura, no repetida; sin la pregunta de cercanía).
 7. Ajustes: sección "Quién usa Ritmo" (cambiar de modo guarda sin perder datos; en modo hombre, "Cambiar de pareja"), cambiar respuestas del perfil, exportar copia cifrada, importar copia, bloquear,
    crear un código de recuperación nuevo (confirma que el anterior deja de servir en este teléfono cuando se anote el nuevo), borrar todo (confirmación escribiendo "BORRAR").
-   - Exportar: diálogo que pide la frase dos veces (10 caracteres o más), con el aviso "sin esta
+   - Exportar: diálogo que pide la frase dos veces (12 caracteres o más), con el aviso "sin esta
      frase la copia no se puede abrir; no la guardes junto a la copia".
+   - Si `almacen.avisoFrase` devuelve texto (frase de una palabra o solo dígitos), se añade al mensaje de "Copia exportada" sin bloquear.
    - Importar: archivo + frase de la copia; confirma que reemplaza los datos actuales; el PIN sigue igual.
 8. Pregunta tras ciclo fuera de rango: al registrar o corregir un inicio que deja un ciclo completo
    fuera de 26-32, un diálogo pregunta "¿Tuviste un parto, estás dando pecho o dejaste un
    anticonceptivo hormonal hace menos de 3 meses?". Sí → `perfil.excluido = true` y se guarda.
    No → nada. Si el ciclo pasa de 32 días, el diálogo también dice "¿Te faltó anotar una regla?
    Si es así, agrégala en el calendario".
+9. Corregir una fecha mal anotada: `inicioCercano(inicios, iso, umbral = 20)` devuelve la fecha anotada más
+   cercana a `iso` (antes o después, distinta de `iso`) si está a menos de 20 días, o null. Un ciclo de menos
+   de 20 días casi nunca es real. Con "Me vino hoy" o "Fue otro día", si hay una fecha cercana la app no
+   guarda y abre `dlg-corregir`: "Cambiar la fecha" (primario) reemplaza la vieja por la nueva y confirma
+   "Fecha cambiada"; "Es una regla nueva" sigue el flujo normal; "Cancelar" no guarda nada. La pregunta de
+   parto o lactancia solo sale si, ya corregido, el ciclo resultante sigue fuera de 26-32. Textos por modo
+   en `textos.js`.
+
+Escrituras sobre el disco: todas las escrituras de app.js (`persistir`) pasan por `almacen.actualizar(cambiar)`, donde
+`cambiar` recibe los datos que hay en el disco y devuelve los nuevos (agregar, cambiar o borrar un inicio, perfil, modo, cambiar de
+pareja, responder la pregunta de parto). `state.datos` es lo que devuelve. Así dos pestañas abiertas no se pisan. Si la app se
+bloqueó mientras guardaba, no se asigna nada. `registrarInicio` decide con `ciclo.anotar` sobre `state.datos` (para preguntar la
+cercanía sin guardar) y vuelve a aplicar `anotar` con `nueva: true` sobre los datos del disco, por si otra pestaña ya anotó esa fecha.
+
+La pregunta de parto, lactancia u hormonal (`dlg-excluido`) solo se cierra con Sí o No: el evento `cancel` (Escape, Atrás) se anula
+con `preventDefault`. El cierre por bloqueo (`returnValue` vacío) deja la pregunta pendiente. Limitación del navegador: un segundo
+Escape sin tocar nada puede cerrar el diálogo sin pasar por `cancel`; entonces cuenta como pendiente y se vuelve a preguntar al entrar.
 
 Requisitos:
 - Estado con color y texto siempre; nunca solo color. Contraste WCAG 2.1 AA en claro y oscuro.

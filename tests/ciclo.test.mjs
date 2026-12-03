@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  ciclos, evaluar, estadoDia, proximos, hoyISO, sumarDias, diasEntre, preguntaPendiente, ventana, diasMuyBajo,
+  ciclos, evaluar, estadoDia, proximos, hoyISO, sumarDias, diasEntre, preguntaPendiente, ventana, diasMuyBajo, inicioCercano, anotar, tipoDiaCiclo, validos,
 } from '../ciclo.js';
 
 const mk = (inicios, ciclosEnRango = 'si', excluido = false) =>
@@ -304,4 +304,48 @@ test('riesgo muy bajo: perfil "no" o excluido siguen en no-aplica', () => {
   assert.equal(estadoDia(mk(base, 'no'), '2026-10-03', '2026-10-03').tipo, 'no-aplica');
   const excl = { ...mk(base), perfil: { ciclosEnRango: 'si', excluido: true } };
   assert.equal(estadoDia(excl, '2026-10-03', '2026-10-03').tipo, 'no-aplica');
+});
+
+test('inicioCercano: la fecha anotada más cercana a menos de 20 días', () => {
+  assert.equal(inicioCercano([], '2026-11-24'), null);
+  assert.equal(inicioCercano(['2026-11-10'], '2026-11-24'), '2026-11-10');
+  assert.equal(inicioCercano(['2026-11-24'], '2026-11-10'), '2026-11-24'); // también hacia adelante
+  assert.equal(inicioCercano(['2026-11-10'], '2026-11-29'), '2026-11-10'); // 19 días
+  assert.equal(inicioCercano(['2026-11-10'], '2026-11-30'), null); // 20 días
+  assert.equal(inicioCercano(['2026-11-10'], '2026-12-20'), null);
+  assert.equal(inicioCercano(['2026-10-20', '2026-11-10'], '2026-11-02'), '2026-11-10'); // 8 contra 13
+  assert.equal(inicioCercano(['2026-11-10'], '2026-11-10'), null);
+});
+
+test('anotar: futura, inválida, duplicada y tope', () => {
+  const ini = ['2026-10-01'];
+  assert.deepEqual(anotar(ini, '2026-11-06', '2026-11-05'), { error: 'Elige una fecha que no sea futura.' });
+  assert.ok(anotar(ini, '2026-02-30', '2026-11-05').error);
+  assert.ok(anotar(ini, '', '2026-11-05').error);
+  assert.deepEqual(anotar(ini, '2026-10-01', '2026-11-05'), { error: 'Ya anotaste ese día.' });
+  assert.match(anotar(ini, '2026-11-01', '2026-11-05', { max: 1 }).error, /demasiados/);
+  assert.deepEqual(ini, ['2026-10-01'], 'no toca el arreglo recibido');
+});
+
+test('anotar: cercana pide confirmar, nueva y reemplaza guardan', () => {
+  const ini = ['2026-10-01'];
+  assert.deepEqual(anotar(ini, '2026-10-15', '2026-11-05'), { cercano: '2026-10-01' });
+  assert.deepEqual(anotar(ini, '2026-10-15', '2026-11-05', { nueva: true }), { inicios: ['2026-10-01', '2026-10-15'] });
+  assert.deepEqual(anotar(ini, '2026-10-15', '2026-11-05', { reemplaza: '2026-10-01' }), { inicios: ['2026-10-15'] });
+  // Reemplazar por la misma fecha no cuenta como duplicada.
+  assert.deepEqual(anotar(ini, '2026-10-01', '2026-11-05', { reemplaza: '2026-10-01' }), { inicios: ['2026-10-01'] });
+  // Lejana: se guarda ordenada sin preguntar.
+  assert.deepEqual(anotar(ini, '2026-11-02', '2026-11-05'), { inicios: ['2026-10-01', '2026-11-02'] });
+});
+
+test('tipoDiaCiclo: el día 1 puede ser alto si la ventana empieza en 1', () => {
+  const m = { hastaIni: 8, desde: 19 };
+  assert.equal(tipoDiaCiclo(1, { ini: 1, fin: 10 }, m), 'alto');
+  assert.equal(tipoDiaCiclo(1, { ini: 11, fin: 17 }, m), 'muybajo');
+  assert.equal(tipoDiaCiclo(9, { ini: 11, fin: 17 }, m), 'bajo');
+  assert.equal(tipoDiaCiclo(14, { ini: 11, fin: 17 }, m), 'alto');
+});
+
+test('validos: ordena, quita repetidos e ignora los futuros', () => {
+  assert.deepEqual(validos(['2026-11-01', '2026-10-01', '2026-10-01', '2027-01-01'], '2026-12-01'), ['2026-10-01', '2026-11-01']);
 });

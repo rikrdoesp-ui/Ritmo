@@ -45,7 +45,7 @@ Funciona sin internet, no tiene cuenta ni servidor, y los datos se guardan cifra
   anterior deja de servir. Sin PIN y sin código, los datos no se pueden recuperar.
 - Los datos guardados con la versión anterior (sin código) se pasan al formato nuevo al abrirlos con el
   PIN, y la app muestra el código nuevo en ese momento.
-- La copia que se exporta va cifrada con una frase aparte, de 10 caracteres o más, porque un PIN de
+- La copia que se exporta va cifrada con una frase aparte, de 12 caracteres o más, porque un PIN de
   6 dígitos no resiste un ataque con tarjeta gráfica sobre un archivo robado.
 - Ninguna petición sale del dispositivo: la CSP solo permite cargar archivos del mismo sitio.
 

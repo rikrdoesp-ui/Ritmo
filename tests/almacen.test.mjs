@@ -195,8 +195,9 @@ const vacio = () => ({ v: 1, inicios: [], perfil: { ciclosEnRango: 'si', excluid
 const comoArchivo = (blob) => ({ size: blob.size, text: () => blob.text() });
 
 test('validarFrase cuenta caracteres, no bytes', () => {
-  assert.equal(validarFrase('123456789'), false);
-  assert.equal(validarFrase('ñandú🌙🌙🌙🌙🌙'), true); // 10 caracteres
+  assert.equal(validarFrase('12345678901'), false); // 11
+  assert.equal(validarFrase('123456789012'), true); // 12
+  assert.equal(validarFrase('ñandú🌙🌙🌙🌙🌙🌙🌙'), true); // 12 caracteres
   assert.equal(validarFrase('a'.repeat(200)), true);
   assert.equal(validarFrase('a'.repeat(201)), false);
   assert.equal(validarFrase(undefined), false);
@@ -238,12 +239,12 @@ test('importar: frase incorrecta da ERR_FRASE y no toca los datos', async () => 
   await borrarTodo();
 });
 
-test('exportar: frase corta falla; 10 caracteres con emoji valen', async () => {
+test('exportar: frase corta falla; 12 caracteres con emoji valen', async () => {
   globalThis.indexedDB = indexedDBFalso();
   await crear('1234', vacio());
   await rechaza(exportarBlob(vacio(), '123456789'), 'Frase muy corta');
-  const blob = await exportarBlob(vacio(), 'ñandú🌙🌙🌙🌙🌙');
-  assert.deepEqual(await importar(comoArchivo(blob), 'ñandú🌙🌙🌙🌙🌙'), vacio());
+  const blob = await exportarBlob(vacio(), 'ñandú🌙🌙🌙🌙🌙🌙🌙');
+  assert.deepEqual(await importar(comoArchivo(blob), 'ñandú🌙🌙🌙🌙🌙🌙🌙'), vacio());
   await borrarTodo();
 });
 
@@ -594,4 +595,103 @@ test('validarDatos: perfil.modo opcional (ausente = mujer), solo mujer u hombre,
   assert.equal(validarDatos(p({ modo: 'mujer' })).perfil.modo, 'mujer');
   assert.equal(validarDatos(p({ modo: 'hombre' })).perfil.modo, 'hombre');
   for (const x of ['otro', '', null, 1, true, ['hombre']]) assert.throws(() => validarDatos(p({ modo: x })), { message: 'Archivo no válido' }, String(x));
+});
+
+// ---- Auditoría: sesión vieja, código desactualizado, candado, frase, Unicode, actualizar ----
+import { avisoFrase, actualizar } from '../almacen.js';
+
+test('sesión vieja tras borrarTodo + cuenta nueva en otra pestaña: guardar y actualizar lanzan y el sobre nuevo queda intacto', async () => {
+  const bd = indexedDBFalso();
+  globalThis.indexedDB = bd;
+  const otra = indexedDBFalso();
+  globalThis.indexedDB = otra;
+  await crear('999999', dd('2026-01-01')); // la cuenta "nueva", con otra DEK
+  const sobreNuevo = structuredClone(otra.m.get('sobre'));
+  globalThis.indexedDB = bd;
+  await crear('123456', dd('2026-10-04')); // esta pestaña: sesión con la DEK vieja
+  bd.m.set('sobre', sobreNuevo); // otra pestaña borró todo y creó la cuenta nueva
+  await rechaza(guardar(dd('2026-10-04')), 'Almacén bloqueado');
+  await rechaza(actualizar((d) => d), 'Almacén bloqueado');
+  assert.deepEqual(bd.m.get('sobre'), sobreNuevo);
+  await borrarTodo();
+});
+
+test('confirmarCodigo del primer código tras regeneración en otra pestaña: Código desactualizado', async () => {
+  const bd = indexedDBFalso();
+  globalThis.indexedDB = bd;
+  await crear('123456', vacio()); // pendienteEnv = rec del primer código
+  const otra = structuredClone(bd.m.get('sobre'));
+  otra.rec = { ...otra.rec, salt: Buffer.alloc(16, 9).toString('base64') }; // otra pestaña regeneró el código
+  bd.m.set('sobre', otra);
+  await rechaza(confirmarCodigo(), 'Código desactualizado');
+  assert.equal(bd.m.get('sobre').recOk, false);
+  await borrarTodo();
+});
+
+test('borrarTodo concurrente con una escritura no resucita el sobre', async () => {
+  const bd = indexedDBFalso();
+  globalThis.indexedDB = bd;
+  await crear('123456', vacio());
+  await Promise.allSettled([guardar(dd('2026-10-04')), borrarTodo()]);
+  assert.equal(bd.m.size, 0);
+  await crear('123456', vacio());
+  await Promise.allSettled([actualizar((d) => ({ ...d, inicios: ['2026-10-04'] })), borrarTodo()]);
+  assert.equal(bd.m.size, 0);
+});
+
+test('validarFrase: 11 no, 12 sí', () => {
+  assert.equal(validarFrase('a'.repeat(11)), false);
+  assert.equal(validarFrase('a'.repeat(12)), true);
+});
+
+test('avisoFrase: solo dígitos o una palabra avisan; varias palabras no', () => {
+  assert.match(avisoFrase('123456789012'), /varias palabras/);
+  assert.match(avisoFrase('contraseñalarga'), /varias palabras/);
+  assert.equal(avisoFrase('tres palabras juntas'), null);
+  assert.equal(avisoFrase(undefined), null);
+});
+
+test('Unicode: PIN y frase con ñ en NFD abren lo creado en NFC', async () => {
+  const bd = indexedDBFalso();
+  globalThis.indexedDB = bd;
+  const nfc = 'añoñoño1'.normalize('NFC');
+  const nfd = nfc.normalize('NFD');
+  assert.notEqual(nfc, nfd);
+  await crear(nfc, dd('2026-10-04'));
+  cerrar();
+  assert.deepEqual(await abrir(nfd), dd('2026-10-04'));
+  const blob = await exportarBlob(vacio(), 'frase con ñ y más palabras'.normalize('NFC'));
+  assert.deepEqual(await importar(comoArchivo(blob), 'frase con ñ y más palabras'.normalize('NFD')), vacio());
+  await borrarTodo();
+});
+
+test('Unicode: datos creados con el texto crudo (sin normalizar) todavía se abren', async () => {
+  const nfd = 'añoñoño1'.normalize('NFD');
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(nfd), 'PBKDF2', false, ['deriveKey']);
+  const llave = await crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: IT }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt']);
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, llave, new TextEncoder().encode(JSON.stringify(datos()))));
+  const b = (u) => Buffer.from(u).toString('base64');
+  const sobre = { v: 1, kdf: 'PBKDF2-SHA256', iter: IT, salt: b(salt), iv: b(iv), ct: b(ct) };
+  assert.deepEqual(await descifrar(nfd, sobre), datos());
+  await rechaza(descifrar(nfd + 'x', sobre), ERR_PIN);
+});
+
+test('actualizar aplica sobre lo del disco: dos concurrentes con fechas distintas dejan las dos', async () => {
+  const bd = indexedDBFalso();
+  globalThis.indexedDB = bd;
+  await crear('123456', vacio());
+  const agrega = (f) => actualizar((d) => ({ ...d, inicios: [...d.inicios, f] }));
+  const [a, b] = await Promise.all([agrega('2026-10-04'), agrega('2026-11-01')]);
+  assert.deepEqual(a.inicios, ['2026-10-04']);
+  assert.deepEqual(b.inicios, ['2026-10-04', '2026-11-01']);
+  cerrar();
+  assert.deepEqual((await abrir('123456')).inicios, ['2026-10-04', '2026-11-01']);
+  // si cambiar lanza o devuelve datos inválidos, no se escribe
+  const antes = structuredClone(bd.m.get('sobre'));
+  await assert.rejects(actualizar(() => { throw new Error('no'); }), { message: 'no' });
+  await rechaza(actualizar(() => ({ v: 1 })), ERR_ARCHIVO);
+  assert.deepEqual(bd.m.get('sobre'), antes);
+  await borrarTodo();
 });

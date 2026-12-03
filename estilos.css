@@ -42,7 +42,7 @@ body {
   padding-bottom: calc(5rem + env(safe-area-inset-bottom));
 }
 ::selection { background: var(--primary); color: var(--on-primary); }
-h1, h2 { font-family: var(--display); text-wrap: balance; }
+h1, h2 { font-family: var(--display); text-wrap: balance; overflow-wrap: break-word; hyphens: auto; }
 p, li { text-wrap: pretty; }
 /* El logotipo se alinea con la columna de contenido (38rem) también en pantallas anchas. */
 .cab { padding: .75rem 1rem; padding-top: calc(.75rem + env(safe-area-inset-top)); padding-inline: max(1rem, calc((100% - 38rem) / 2 + 1rem)); background: var(--banda); color: var(--sobre-banda); }
@@ -50,14 +50,14 @@ p, li { text-wrap: pretty; }
 .marca { display: block; height: 2.75rem; width: auto; color: var(--sobre-banda); }
 .marca-punto { fill: var(--rosa-banda); }
 /* Título de cada pantalla sobre añil, a todo el ancho (la sombra y el recorte lo extienden a los lados) y pegado a la cabecera. */
-.banda-t { margin: calc(-1rem - 1px) 0 0; padding: calc(.25rem + 1px) 0 1.25rem; /* 1px de solape: evita una costura con la cabecera */ background: var(--banda); color: var(--sobre-banda); box-shadow: 0 0 0 100vmax var(--banda); clip-path: inset(0 -100vmax); }
+.banda-t { margin: calc(-1rem - 1px) -1rem 0; padding: calc(.25rem + 1px) 1rem 1.25rem; /* 1px de solape: evita una costura con la cabecera */ background: var(--banda); color: var(--sobre-banda); box-shadow: 0 0 0 100vmax var(--banda); clip-path: inset(0 -100vmax); }
 .banda-t h1 { margin: 0; }
 .banda-t h1:focus-visible { outline-color: var(--sobre-banda); }
 .banda-t .fecha { color: var(--sobre-banda-2); margin: .25rem 0 0; }
 /* Hoy: banda alta; la tarjeta del collar se monta sobre su borde inferior. */
 .banda-t.alta { padding-bottom: 4.25rem; }
 .banda-t.alta h1 { font-size: 2rem; padding-top: .5rem; }
-.banda-t.centro { padding: .5rem 0 1.5rem; }
+.banda-t.centro { padding: .5rem 1rem 1.5rem; }
 .banda-t.centro .collar { width: min(13rem, 62vw); margin: 0 auto; }
 main, .barra-msg { max-width: 38rem; margin: 0 auto; padding: 0 1rem; }
 main { padding-top: 1rem; padding-bottom: 1rem; }
@@ -67,7 +67,7 @@ main { padding-top: 1rem; padding-bottom: 1rem; }
 /* Con mensaje, la banda añil sigue detrás del aviso en vez de partirse con una franja lila. */
 .barra-msg:not(:empty) { box-shadow: 0 0 0 100vmax var(--banda); clip-path: inset(-1rem -100vmax 0); }
 h1 { font-size: 1.6rem; line-height: 1.2; margin: .5rem 0 1rem; }
-h2 { font-size: 1.2rem; line-height: 1.3; margin: 1.75rem 0 .5rem; }
+h2 { font-size: 1.3rem; line-height: 1.3; margin: 1.75rem 0 .5rem; }
 h1:focus { outline: none; }
 h1:focus-visible, h2:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
 p { margin: .5rem 0; }
@@ -124,7 +124,7 @@ input[type=file]::file-selector-button {
   border: 2px solid var(--primary); border-radius: .75rem; background: transparent; color: var(--primary);
 }
 input[aria-invalid=true] { border-color: var(--danger); }
-fieldset.grupo { border: 1px solid var(--line); border-radius: .75rem; margin: 1rem 0; padding: .75rem 1rem; }
+fieldset.grupo { min-width: 0; border: 1px solid var(--line); border-radius: .75rem; margin: 1rem 0; padding: .75rem 1rem; }
 legend { font-weight: 700; padding: 0 .25rem; }
 label.opcion { display: flex; align-items: center; gap: .75rem; min-height: 48px; font-weight: 400; margin: 0; cursor: pointer; }
 input[type=radio], input[type=checkbox] { width: 1.5rem; height: 1.5rem; accent-color: var(--primary); flex: none; }
@@ -181,31 +181,33 @@ stop.sombra { stop-color: color-mix(in oklch, var(--c), black 28%); }
 .puntos li::before { --clay: radial-gradient(circle at 35% 30%, color-mix(in oklch, var(--c), white 45%), var(--c) 55%, color-mix(in oklch, var(--c), black 28%)); }
 
 /* Tira de semana: 7 columnas con letra, número y cuenta. */
-.tira { list-style: none; margin: .5rem 0 0; padding: .5rem .25rem; display: grid; grid-template-columns: repeat(7, 1fr); gap: .25rem; text-align: center;
+.tira { list-style: none; margin: .5rem 0 0; padding: .5rem .25rem; display: grid; grid-template-columns: repeat(auto-fit, minmax(2.75rem, 1fr)); gap: .25rem; text-align: center;
   background: var(--surface); border: 1px solid var(--line); border-radius: 1.25rem; }
 .tira li { position: relative; display: flex; flex-direction: column; align-items: center; gap: .1rem; }
 .t-letra { font-size: .8rem; font-weight: 600; text-transform: uppercase; color: var(--muted); }
 .t-num { font-family: var(--display); font-size: 1.15rem; font-weight: 700; }
 .resumen { margin: .5rem 0 0; font-weight: 600; }
 
-.mes-nav { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.mes-nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; }
 .mes-nav h2 { margin: 0; flex: 1; text-align: center; }
-.cal { width: 100%; table-layout: fixed; border-collapse: collapse; margin: 1rem 0; }
+/* Con texto muy grande la tabla no se encoge más de 15rem: el contenedor se desplaza en vez de desbordar la página. */
+.cal-scroll { overflow-x: auto; }
+.cal { width: 100%; min-width: 15rem; table-layout: fixed; border-collapse: collapse; margin: 1rem 0; }
 .cal th { font-size: .8rem; font-weight: 600; color: var(--muted); padding: .25rem 0; }
 .cal td { position: relative; height: 4rem; padding: 4px 2px; text-align: center; vertical-align: top; border: 0; border-bottom: 1px solid var(--line); }
 .cal td.vacio { border-color: transparent; }
-.cal .n { display: block; width: 1.9rem; height: 1.9rem; line-height: calc(1.9rem - 4px); margin: 0 auto; border: 2px solid transparent; border-radius: 50%; font-weight: 600; }
+.cal .n { display: block; width: fit-content; min-width: 1.9rem; height: 1.9rem; line-height: calc(1.9rem - 4px); margin: 0 auto; border: 2px solid transparent; border-radius: 50%; font-weight: 600; }
 .cal td.hoy .n { border-color: var(--primary); }
 .cal .cu-caja { width: 100%; height: 1.5rem; }
 .leyenda { display: flex; flex-wrap: wrap; gap: .25rem 1rem; }
 .leyenda li { display: flex; align-items: center; gap: .25rem; font-size: .9rem; }
-.lista-inicios li { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .5rem 0; border-bottom: 1px solid var(--line); }
-.ini-texto { display: flex; flex-direction: column; }
+.lista-inicios li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; padding: .5rem 0; border-bottom: 1px solid var(--line); }
+.ini-texto { display: flex; flex-direction: column; flex: 1 1 10rem; }
 .ini-ciclo { color: var(--muted); font-size: .9rem; }
 
 /* En pantallas anchas las pestañas quedan alineadas con la columna de contenido (38rem). */
 .nav { position: fixed; left: 0; right: 0; bottom: 0; display: flex; background: var(--surface); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); padding-inline: max(0px, calc((100% - 38rem) / 2)); }
-.nav button { flex: 1; min-height: 60px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font: inherit; font-size: .8rem; font-weight: 600; background: transparent; color: var(--muted); border: 0; border-top: 4px solid transparent; cursor: pointer; }
+.nav button { flex: 1; min-width: 0; overflow-wrap: anywhere; min-height: 60px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font: inherit; font-size: .8rem; font-weight: 600; background: transparent; color: var(--muted); border: 0; border-top: 4px solid transparent; cursor: pointer; }
 .nav button[aria-current=page] { color: var(--primary); border-top-color: var(--primary); }
 .nav button:focus-visible { outline-offset: -4px; }
 

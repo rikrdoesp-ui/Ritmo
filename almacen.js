@@ -38,7 +38,15 @@ function normalizarCodigo(c) {
 export function validarFrase(frase) {
   if (typeof frase !== 'string') return false;
   const n = [...frase].length;
-  return n >= 10 && n <= 200;
+  return n >= 12 && n <= 200;
+}
+
+// Advertencia (no bloquea) para frases fáciles de adivinar; null si no hay nada que avisar.
+export function avisoFrase(frase) {
+  if (typeof frase !== 'string') return null;
+  const t = frase.trim();
+  if (/^\d+$/.test(t) || (t && !/\s/.test(t))) return 'Es más difícil de adivinar si usas varias palabras.';
+  return null;
 }
 
 // Espera tras n PIN incorrectos seguidos: 0 hasta 4, luego 30 s duplicando, tope 1 h.
@@ -94,8 +102,10 @@ export function fechaReal(f) {
   return t.getUTCFullYear() === a && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
 }
 
-async function derivar(pin, salt, iter, usos = ['encrypt', 'decrypt']) {
-  const base = await crypto.subtle.importKey('raw', enc.encode(pin), 'PBKDF2', false, ['deriveKey']);
+// Las llaves se derivan del texto en NFC (una "ñ" tecleada de otra forma da la misma llave). `crudo` solo
+// sirve para abrir datos creados antes de normalizar: ver conReintento.
+async function derivar(pin, salt, iter, usos = ['encrypt', 'decrypt'], crudo = false) {
+  const base = await crypto.subtle.importKey('raw', enc.encode(crudo ? pin : pin.normalize('NFC')), 'PBKDF2', false, ['deriveKey']);
   return crypto.subtle.deriveKey(
     { name: 'PBKDF2', hash: 'SHA-256', salt, iterations: iter },
     base,
@@ -103,6 +113,14 @@ async function derivar(pin, salt, iter, usos = ['encrypt', 'decrypt']) {
     false, // no extraíble
     usos,
   );
+}
+
+// Si falla con NFC y el texto crudo es distinto, reintenta con el crudo (datos anteriores a la normalización).
+async function conReintento(secreto, fn) {
+  try { return await fn(false); } catch (e) {
+    if (typeof secreto === 'string' && secreto.normalize('NFC') !== secreto) return fn(true);
+    throw e;
+  }
 }
 
 async function sellar(llave, salt, iter, datos) {
@@ -142,16 +160,18 @@ function leerSobre(s) {
 async function abrirSobre(pin, sobre, errClave = ERR_PIN) {
   if (typeof pin !== 'string' || !pin) throw new Error(errClave);
   const { iter, salt, iv, ct } = leerSobre(sobre);
-  const llave = await derivar(pin, salt, iter);
-  let claro;
-  try {
-    claro = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, llave, ct);
-  } catch {
-    throw new Error(errClave); // sobre bien formado: AES-GCM solo falla por llave o manipulación
-  }
-  let datos;
-  try { datos = validarDatos(JSON.parse(dec.decode(claro))); } catch { throw new Error(ERR_ARCHIVO); }
-  return { datos, llave, salt, iter };
+  return conReintento(pin, async (crudo) => {
+    const llave = await derivar(pin, salt, iter, undefined, crudo);
+    let claro;
+    try {
+      claro = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, llave, ct);
+    } catch {
+      throw new Error(errClave); // sobre bien formado: AES-GCM solo falla por llave o manipulación
+    }
+    let datos;
+    try { datos = validarDatos(JSON.parse(dec.decode(claro))); } catch { throw new Error(ERR_ARCHIVO); }
+    return { datos, llave, salt, iter };
+  });
 }
 
 export async function descifrar(pin, sobre, errClave) {
@@ -175,7 +195,7 @@ async function kv(modo, fn) {
     const tx = db.transaction('kv', modo);
     const res = peticion(fn(tx.objectStore('kv')));
     res.catch(() => {}); // el error real sale por la transacción o por el await de abajo
-    await new Promise((ok, mal) => { tx.oncomplete = ok; tx.onerror = tx.onabort = () => mal(tx.error); });
+    await new Promise((ok, mal) => { tx.oncomplete = ok; tx.onerror = tx.onabort = (e) => mal(e?.target?.error ?? tx.error); });
     return await res;
   } finally {
     db.close();
@@ -208,12 +228,14 @@ function leerEnvoltura(e) {
 
 async function desenvolver(secreto, envoltura, errClave) {
   const { iter, salt, iv, ct } = leerEnvoltura(envoltura);
-  const kek = await derivar(secreto, salt, iter, usosKek);
-  try {
-    return await crypto.subtle.unwrapKey('raw', ct, kek, { name: 'AES-GCM', iv }, 'AES-GCM', true, ['encrypt', 'decrypt']);
-  } catch {
-    throw new Error(errClave); // sobre bien formado: solo falla por llave o manipulación
-  }
+  return conReintento(secreto, async (crudo) => {
+    const kek = await derivar(secreto, salt, iter, usosKek, crudo);
+    try {
+      return await crypto.subtle.unwrapKey('raw', ct, kek, { name: 'AES-GCM', iv }, 'AES-GCM', true, ['encrypt', 'decrypt']);
+    } catch {
+      throw new Error(errClave); // sobre bien formado: solo falla por llave o manipulación
+    }
+  });
 }
 
 async function sellarDatos(dek, datos) {
@@ -264,7 +286,7 @@ let sesion = null; // { dek, sobre }: la DEK y el último sobre v2 escrito
 let pendiente = null; // código que la interfaz aún no ha mostrado
 let pendienteEnv = null; // la envoltura de recNuevo que corresponde a `pendiente`
 
-// Lee el sobre del disco (no el de la sesión), le aplica `cambiar` y lo escribe. Si otra pestaña borró todo,
+// Lee el sobre del disco (no el de la sesión), le aplica `cambiar(sobre, datos)` y lo escribe. Si otra pestaña borró todo,
 // falla en vez de resucitar datos. La DEK no cambia nunca, así que la de la sesión sigue valiendo aunque
 // otra pestaña haya cambiado el PIN o el código.
 function modificar(dek, cambiar) {
@@ -272,7 +294,11 @@ function modificar(dek, cambiar) {
     if (!sesion || sesion.dek !== dek) throw new Error('Almacén bloqueado');
     const g = await leerGuardado();
     if (!esV2(g)) throw new Error('Almacén bloqueado');
-    const nuevo = await cambiar(validarSobreV2(g));
+    validarSobreV2(g);
+    // La DEK de la sesión debe ser la de ese sobre: si otra pestaña borró todo y creó cuenta nueva, no vale.
+    let datos;
+    try { datos = await abrirDatos(dek, g.datos); } catch { throw new Error('Almacén bloqueado'); }
+    const nuevo = await cambiar(g, datos);
     await escribir(nuevo);
     sesion.sobre = nuevo;
     return nuevo;
@@ -292,8 +318,8 @@ export async function confirmarCodigo() {
   const env = pendienteEnv;
   await modificar(sesion.dek, (d) => {
     const { recNuevo, ...resto } = d;
-    // otra pestaña pidió un código nuevo después: esa usuaria no ha visto este, no se promueve
-    if (recNuevo && (!env || recNuevo.salt !== env.salt)) throw new Error('Código desactualizado');
+    // otra pestaña pidió un código nuevo (o regeneró el primero) después: esta usuaria no ha visto el vigente
+    if (recNuevo ? !env || recNuevo.salt !== env.salt : env && d.rec.salt !== env.salt) throw new Error('Código desactualizado');
     return { ...resto, ...(recNuevo && { rec: recNuevo }), recOk: true };
   });
   pendiente = null;
@@ -328,7 +354,7 @@ export async function crear(pin, datos) {
   }
   sesion = { dek, sobre };
   pendiente = codigo;
-  pendienteEnv = null;
+  pendienteEnv = sobre.rec;
   return codigo;
 }
 
@@ -354,7 +380,7 @@ export function abrir(pin) {
       if (recNuevo !== undefined || codigo) await escribir(sobre);
       sesion = { dek, sobre };
       pendiente = codigo;
-      pendienteEnv = null;
+      pendienteEnv = codigo ? sobre.rec : null;
       return datos;
     }
     // Sobre v1 (llave derivada del PIN): se abre como antes y se migra a v2 en el acto.
@@ -365,7 +391,7 @@ export function abrir(pin) {
     await escribir(sobre);
     sesion = { dek, sobre };
     pendiente = codigo;
-    pendienteEnv = null;
+    pendienteEnv = sobre.rec;
     return datos;
   });
 }
@@ -407,6 +433,19 @@ export async function guardar(datos) {
   await modificar(dek, async (d) => ({ ...d, datos: await sellarDatos(dek, datos) }));
 }
 
+// Lee los datos del disco, aplica `cambiar` (devuelve los datos nuevos o lanza) y escribe, todo dentro del
+// candado: dos pestañas no se pisan los cambios. Devuelve los datos nuevos.
+export async function actualizar(cambiar) {
+  if (!sesion) throw new Error('Almacén bloqueado');
+  const { dek } = sesion;
+  let nuevos;
+  await modificar(dek, async (g, datos) => {
+    nuevos = validarDatos(await cambiar(datos));
+    return { ...g, datos: await sellarDatos(dek, nuevos) };
+  });
+  return nuevos;
+}
+
 export function cerrar() {
   sesion = null;
   pendiente = null;
@@ -415,7 +454,7 @@ export function cerrar() {
 
 export async function borrarTodo() {
   cerrar();
-  await kv('readwrite', (s) => s.clear());
+  await conCandado(() => kv('readwrite', (s) => s.clear()));
 }
 
 // La copia que sale del teléfono se cifra con una frase aparte, no con el PIN.

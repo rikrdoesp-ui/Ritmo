@@ -74,7 +74,7 @@
   <form id="form-codigo" novalidate>
     <div class="campo">
       <label for="cod-ultimo">Para continuar, escribe el código completo</label>
-      <input id="cod-ultimo" type="text" maxlength="40" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="cod-error" required>
+      <input id="cod-ultimo" type="text" maxlength="40" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" aria-describedby="cod-error" required>
     </div>
     <p id="cod-error" class="error" role="alert"></p>
     <button type="submit" class="btn primario">Ya lo anoté</button>
@@ -146,6 +146,7 @@
     <h2 id="mes-titulo" aria-live="polite"></h2>
     <button id="mes-sig" type="button" class="btn sec icono" aria-label="Mes siguiente">&#8250;</button>
   </div>
+  <div class="cal-scroll" role="region" aria-label="Calendario del mes" tabindex="0">
   <table class="cal">
     <caption id="cal-caption" class="sr"></caption>
     <thead><tr>
@@ -155,6 +156,7 @@
     </tr></thead>
     <tbody id="cal-cuerpo"></tbody>
   </table>
+  </div>
   <ul class="leyenda">
     <li><span class="cu-caja" aria-hidden="true"><span class="cu alto"></span></span>riesgo alto</li>
     <li><span class="cu-caja" aria-hidden="true"><span class="cu muybajo"></span></span>muy bajo</li>
@@ -247,7 +249,7 @@
     <p id="olv-texto">Escribe el código de 20 letras y números que anotaste y elige un PIN nuevo. Tus datos se conservan.</p>
     <div class="campo">
       <label for="olv-codigo">Código de recuperación</label>
-      <input id="olv-codigo" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40" aria-describedby="olv-error" required>
+      <input id="olv-codigo" type="text" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" maxlength="40" aria-describedby="olv-error" required>
     </div>
     <div class="campo">
       <label for="olv-pin1">PIN nuevo (6 a 8 dígitos)</label>
@@ -268,7 +270,7 @@
   </form>
 </dialog>
 
-<dialog id="dlg-dia"aria-labelledby="dia-titulo">
+<dialog id="dlg-dia" aria-labelledby="dia-titulo">
   <form id="dia-form" novalidate>
     <h1 id="dia-titulo">¿Qué día te vino?</h1>
     <div class="campo">
@@ -283,12 +285,22 @@
   </form>
 </dialog>
 
+<dialog id="dlg-corregir" aria-labelledby="cor-titulo" aria-describedby="cor-texto">
+  <h1 id="cor-titulo" tabindex="-1">¿Cambiar la fecha?</h1>
+  <p id="cor-texto"></p>
+  <div class="acciones fila">
+    <button id="cor-cancelar" type="button" class="btn sec">Cancelar</button>
+    <button id="cor-nueva" type="button" class="btn sec">Es una regla nueva</button>
+    <button id="cor-cambiar" type="button" class="btn primario">Cambiar la fecha</button>
+  </div>
+</dialog>
+
 <dialog id="dlg-exportar" aria-labelledby="exp-titulo" aria-describedby="exp-texto">
   <form id="exp-form" novalidate>
     <h1 id="exp-titulo">Exportar copia cifrada</h1>
     <p id="exp-texto" class="aviso">Sin esta frase la copia no se puede abrir. No la guardes junto a la copia.</p>
     <div class="campo">
-      <label for="exp-frase1">Frase de la copia (10 caracteres o más)</label>
+      <label for="exp-frase1">Frase de la copia (12 caracteres o más)</label>
       <input id="exp-frase1" type="password" maxlength="200" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="exp-error" required>
     </div>
     <div class="campo">

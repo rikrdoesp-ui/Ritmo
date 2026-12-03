@@ -27,6 +27,8 @@ export function diasEntre(isoA, isoB) {
 
 // Ordena y quita repetidos (YYYY-MM-DD ordena como texto).
 const limpios = (inicios) => [...new Set(inicios)].sort();
+// Inicios válidos a la fecha `hoy`: los futuros son un error de datos y se ignoran.
+export const validos = (inicios, hoy) => limpios(inicios).filter((f) => f <= hoy);
 
 export function ciclos(inicios) {
   const ini = limpios(inicios);
@@ -46,23 +48,34 @@ export function ciclos(inicios) {
 // Ciclos fuera de rango que el inicio `iso` cierra (con el anterior) o parte (con el siguiente).
 // null si no hay ninguno o `iso` no es un inicio válido (<= hoy). `falto`: alguno dura más de MAX_CICLO.
 export function cicloFuera(datos, hoy, iso) {
-  const ini = limpios(datos.inicios).filter((f) => f <= hoy);
+  const ini = validos(datos.inicios, hoy);
   if (!ini.includes(iso)) return null;
   const fuera = ciclos(ini).filter((c) => (c.fin === iso || c.inicio === iso) && !c.enRango);
   return fuera.length ? { falto: fuera.some((c) => c.duracion > MAX_CICLO) } : null;
+}
+
+// Fecha ya anotada más cercana a `iso` (antes o después) si está a menos de `umbral` días; si no, null.
+// Un ciclo de menos de 20 días casi siempre es una fecha mal anotada, no una regla nueva.
+export function inicioCercano(inicios, iso, umbral = 20) {
+  let mejor = null, dist = umbral;
+  for (const f of limpios(inicios)) {
+    const d = Math.abs(diasEntre(f, iso));
+    if (f !== iso && d < dist) { mejor = f; dist = d; }
+  }
+  return mejor;
 }
 
 // Pregunta por parto/lactancia/hormonal aún sin responder para `iso` (por defecto, el último inicio <= hoy).
 export function preguntaPendiente(datos, hoy, iso) {
   const { excluido, revisado } = datos.perfil;
   if (excluido) return null;
-  iso ??= limpios(datos.inicios).filter((f) => f <= hoy).at(-1);
+  iso ??= validos(datos.inicios, hoy).at(-1);
   if (iso === undefined || revisado === iso) return null;
   return cicloFuera(datos, hoy, iso);
 }
 
 export function evaluar(datos, hoy) {
-  const ini = limpios(datos.inicios).filter((f) => f <= hoy); // inicios futuros se ignoran
+  const ini = validos(datos.inicios, hoy);
   const ultimoInicio = ini.length ? ini[ini.length - 1] : null;
   const cs = ciclos(ini);
   // Un ciclo cuenta si terminó dentro de los últimos 365 días.
@@ -86,7 +99,7 @@ export function evaluar(datos, hoy) {
 // se ajusta a la usuaria (método del calendario: más corto - 18, más largo - 11); si no, la fija 11-17.
 const CICLOS_MIN_VENTANA = 6;
 export function ventana(datos, hoy) {
-  const ini = limpios(datos.inicios).filter((f) => f <= hoy);
+  const ini = validos(datos.inicios, hoy);
   const duraciones = ciclos(ini).filter((c) => diasEntre(c.fin, hoy) <= VENTANA_DIAS).map((c) => c.duracion);
   const fija = { ini: FERTIL_INI, fin: FERTIL_FIN, personal: false, ciclos: duraciones.length, corto: null, largo: null };
   if (duraciones.length < CICLOS_MIN_VENTANA) return fija;
@@ -105,7 +118,7 @@ export function diasMuyBajo(datos, hoy) {
 
 export function estadoDia(datos, fecha, hoy) {
   // Último inicio <= fecha, entre los válidos (<= hoy). Fecha anterior al primer inicio: sin día de ciclo.
-  const previos = limpios(datos.inicios).filter((f) => f <= hoy && f <= fecha);
+  const previos = validos(datos.inicios, hoy).filter((f) => f <= fecha);
   const diaCiclo = previos.length ? diasEntre(previos[previos.length - 1], fecha) + 1 : null;
   // El retraso se muestra aunque el método no aplique (null > 32 es false).
   if (diaCiclo > MAX_CICLO) return { fecha, tipo: 'retraso', diaCiclo };
@@ -117,11 +130,34 @@ export function estadoDia(datos, fecha, hoy) {
   if (diaCiclo === null) return { fecha, tipo: 'sin-datos', diaCiclo: null };
   const v = ventana(datos, hoy);
   const m = diasMuyBajo(datos, hoy);
-  const tipo = diaCiclo >= v.ini && diaCiclo <= v.fin ? 'alto'
-    : diaCiclo <= m.hastaIni || diaCiclo >= m.desde ? 'muybajo' : 'bajo'; // diaCiclo <= 32 aquí
-  return { fecha, tipo, diaCiclo };
+  return { fecha, tipo: tipoDiaCiclo(diaCiclo, v, m), diaCiclo }; // diaCiclo <= 32 aquí
+}
+
+// Nivel de un día del ciclo (1 a 32) dentro de la ventana alta y los días de muy bajo. Lo usan estadoDia y el collar.
+export function tipoDiaCiclo(d, ventana, muyBajo) {
+  return d >= ventana.ini && d <= ventana.fin ? 'alto'
+    : d <= muyBajo.hastaIni || d >= muyBajo.desde ? 'muybajo' : 'bajo';
 }
 
 export function proximos(datos, hoy, n = 8) {
   return Array.from({ length: n }, (_, i) => estadoDia(datos, sumarDias(hoy, i), hoy));
+}
+
+// Fecha real en formato YYYY-MM-DD (no 2026-02-30). Validación mínima: almacen.js tiene la suya.
+const esFecha = (f) => /^\d{4}-\d{2}-\d{2}$/.test(f) && sumarDias(f, 0) === f;
+
+// Anota un inicio de regla. Devuelve { error } | { cercano } | { inicios } sin tocar el arreglo recibido.
+// { reemplaza }: cambia esa fecha por `iso`. { nueva }: ya se confirmó que no es una corrección.
+// Sin ninguno de los dos, si hay otra fecha a menos de 20 días devuelve { cercano } sin anotar.
+// `max`: tope de inicios (almacen.MAX_INICIOS); no aplica al reemplazar.
+export function anotar(inicios, iso, hoy, { reemplaza, nueva, max = 500 } = {}) {
+  if (!esFecha(iso) || iso > hoy) return { error: 'Elige una fecha que no sea futura.' };
+  const otros = inicios.filter((f) => f !== reemplaza);
+  if (otros.includes(iso)) return { error: 'Ya anotaste ese día.' };
+  if (!reemplaza && otros.length >= max) return { error: 'Hay demasiados registros. Borra los más antiguos.' };
+  if (!reemplaza && !nueva) {
+    const cercano = inicioCercano(inicios, iso);
+    if (cercano) return { cercano };
+  }
+  return { inicios: [...otros, iso].sort() };
 }

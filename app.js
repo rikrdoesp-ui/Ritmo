@@ -2,7 +2,7 @@
 import * as ciclo from './ciclo.js';
 import * as almacen from './almacen.js';
 import { collar } from './collar.js';
-import { TEXTOS, OPCIONES_MODO } from './textos.js';
+import { TEXTOS, OPCIONES_MODO, TEXTO_ESTADO, LECTOR, textosHoy } from './textos.js';
 
 // Anti-clickjacking: GitHub Pages no permite la cabecera, así que en un marco no se muestra ni arranca.
 const enMarco = window.top !== window.self;
@@ -20,6 +20,7 @@ const state = { datos: null, hoy: null, mes: null, ocultoDesde: null, modo: null
 // Textos según quién usa Ritmo: el perfil guardado, o lo elegido en pantalla, o mujer.
 const modoActual = () => state.datos?.perfil.modo ?? state.modo ?? 'mujer';
 const t = (clave) => TEXTOS[modoActual()][clave];
+const vacio = (modo) => ({ v: 1, inicios: [], perfil: { ciclosEnRango: 'nose', excluido: false, modo } });
 let temporizadorOculto = null;
 let confirmarTexto = '';
 
@@ -83,12 +84,12 @@ function radios(cont, name, leyenda, ayuda, opciones, valor) {
     fs.setAttribute('aria-describedby', p.id);
     fs.append(p);
   }
-  for (const [v, t] of opciones) {
+  for (const [v, texto] of opciones) {
     const l = el('label', 'opcion');
     const i = document.createElement('input');
     i.type = 'radio'; i.name = name; i.value = v; i.checked = v === valor;
     if (!fs.querySelector('input')) i.required = true;
-    l.append(i, el('span', null, t));
+    l.append(i, el('span', null, texto));
     fs.append(l);
   }
   cont.append(fs);
@@ -118,27 +119,21 @@ function primerSinResponder(cont, pref) {
 }
 
 // ---- Guardado ----
-async function persistir(nuevo) {
+// Toda escritura pasa por almacen.actualizar: el cambio se aplica sobre lo que hay en el disco (otra pestaña pudo escribir).
+// `cambiar` recibe los datos del disco y devuelve los nuevos; puede lanzar { rechazo: texto } para no guardar sin avisar de más.
+async function persistir(cambiar) {
   try {
-    await almacen.guardar(nuevo);
+    const nuevo = await almacen.actualizar(cambiar);
     if (!state.datos) return false; // se bloqueó mientras guardaba
     state.datos = nuevo;
     return true;
-  } catch {
-    if (state.datos) msg('No se pudo guardar. Intenta de nuevo.');
+  } catch (ex) {
+    if (state.datos && !ex?.rechazo) msg('No se pudo guardar. Intenta de nuevo.');
     return false;
   }
 }
 
 // ---- Render ----
-const TEXTO_ESTADO = {
-  alto: 'Riesgo alto: usa condón',
-  muybajo: 'Riesgo muy bajo',
-  bajo: 'Riesgo bajo',
-  retraso: 'Retraso: considera una prueba de embarazo',
-  'sin-datos': 'Faltan datos',
-  'no-aplica': 'El método no aplica ahora',
-};
 // Una cuenta por estado (el CSS le da forma y tamaño); los lectores de pantalla no la leen.
 const cuentaEl = (tipo) => {
   const caja = el('span', 'cu-caja');
@@ -147,9 +142,6 @@ const cuentaEl = (tipo) => {
   return caja;
 };
 let collarAnimado = false; // el escalonado de las cuentas ocurre solo una vez por carga de página
-const CORTO = { alto: 'Riesgo alto', muybajo: 'Muy bajo', bajo: 'Riesgo bajo', retraso: 'Retraso', 'sin-datos': 'Faltan datos', 'no-aplica': 'No aplica' };
-// Lo que dicen los lectores de pantalla (el texto corto "Muy bajo" solo se entiende con la cuenta a la vista).
-const LECTOR = { ...CORTO, muybajo: 'Riesgo muy bajo' };
 
 function renderHoy() {
   const { datos, hoy } = state;
@@ -171,21 +163,12 @@ function renderHoy() {
   }
   $('t-collar').replaceChildren(svg);
   textosModo();
-  $('t-estado').textContent = TEXTO_ESTADO[est.tipo];
+  const tx = textosHoy(modoActual(), est, ev, v);
+  $('t-estado').textContent = tx.estado;
   $('t-dia').textContent = est.diaCiclo ? `Día ${est.diaCiclo} del ciclo` : '';
-  $('t-detalle').textContent = est.tipo === 'alto' ? `${t('alto')} Los días ${v.ini} a ${v.fin} del ciclo tienen riesgo alto.`
-    : est.tipo === 'muybajo' ? t(est.diaCiclo <= ciclo.DIAS_REGLA_SIN_RIESGO ? 'muybajoRegla' : 'muybajo')
-    : est.tipo === 'bajo' ? t('bajo')
-    : est.tipo === 'retraso' ? t('retraso')
-    : est.tipo === 'sin-datos' ? t('sinDatos')
-    : t('motivo')[ev.motivo] || '';
-  // El retraso se muestra aunque el método no aplique: se explica el motivo debajo.
-  const enDiasFijos = est.diaCiclo >= ciclo.DIAS_FIJOS_INI && est.diaCiclo <= ciclo.DIAS_FIJOS_FIN;
-  $('t-motivo').textContent = est.tipo === 'retraso' && !ev.aplica ? 'El método no aplica ahora. ' + (t('motivo')[ev.motivo] || '')
-    : est.tipo === 'sin-datos' && ev.motivo === 'faltan-ciclos' ? t('motivo')['faltan-ciclos']
-    : est.tipo === 'bajo' && enDiasFijos ? 'Este día puede ser fértil según el Método de Días Fijos.' : '';
-  $('t-ventana').textContent = v.personal ? t('ventanaPersonal')(v.ciclos, v.corto === v.largo ? `${v.corto}` : `${v.corto} a ${v.largo}`)
-    : t('ventanaGeneral')(v.ciclos);
+  $('t-detalle').textContent = tx.detalle;
+  $('t-motivo').textContent = tx.motivo;
+  $('t-ventana').textContent = tx.ventana;
   const av = $('hoy-aviso');
   av.hidden = ev.aviso !== 'un-ciclo-fuera';
   av.textContent = av.hidden ? '' : t('avisoCiclo');
@@ -207,11 +190,10 @@ function renderHoy() {
   const alto = sig.find((d) => d.tipo === 'alto');
   const rs = $('proximos-resumen');
   rs.textContent = alto ? `¡Pilas! Próximo día de riesgo alto: ${fecha(alto.fecha, { weekday: 'long', day: 'numeric' })}`
-    : sig.every((d) => d.tipo === 'bajo' || d.tipo === 'muybajo') ? 'Esta semana no hay días de riesgo alto' : '';
+    : sig.every((d) => d.tipo === 'bajo' || d.tipo === 'muybajo') ? t('sinAltos') : '';
   rs.hidden = !rs.textContent;
 }
 
-const CAL_MARCA = { alto: 'Riesgo alto', muybajo: 'Riesgo muy bajo', bajo: 'Riesgo bajo', retraso: 'Retraso' };
 function renderCalendario() {
   const { datos, hoy } = state;
   const [y, m] = state.mes.split('-').map(Number);
@@ -235,8 +217,8 @@ function renderCalendario() {
       let marca = null;
       if (datos.inicios.includes(iso)) { tipo = 'inicio'; marca = 'Regla'; }
       else if (iso <= limite && datos.inicios.length && iso >= datos.inicios[0]) {
-        const t = ciclo.estadoDia(datos, iso, hoy).tipo;
-        if (t in CAL_MARCA) { tipo = t; marca = CAL_MARCA[t]; }
+        const est = ciclo.estadoDia(datos, iso, hoy).tipo;
+        if (est !== 'sin-datos' && est !== 'no-aplica') { tipo = est; marca = LECTOR[est]; }
       }
       // La cuenta dice el estado a la vista; el texto queda para lectores de pantalla.
       if (tipo) td.append(cuentaEl(tipo), el('span', 'sr', marca));
@@ -259,11 +241,15 @@ function renderInicios() {
     texto.append(el('span', 'ini-fecha', mayus(fmtLarga(iso))));
     const c = duraciones.get(iso);
     if (c) texto.append(el('span', 'ini-ciclo', c.enRango ? `Ciclo de ${c.duracion} días` : `Ciclo de ${c.duracion} días (fuera de 26 a 32)`));
+    const c2 = el('button', 'btn sec', 'Cambiar');
+    c2.type = 'button';
+    c2.setAttribute('aria-label', 'Cambiar el inicio del ' + fmtLarga(iso));
+    c2.addEventListener('click', () => abrirDia(iso, c2));
     const b = el('button', 'btn sec', 'Borrar');
     b.type = 'button';
     b.setAttribute('aria-label', 'Borrar inicio del ' + fmtLarga(iso));
     b.addEventListener('click', () => borrarInicio(iso));
-    li.append(texto, b);
+    li.append(texto, c2, b);
     ul.append(li);
   }
 }
@@ -272,7 +258,6 @@ function renderInicios() {
 function textosModo() {
   $('btn-hoy').textContent = t('btnHoy');
   $('btn-otro').textContent = t('btnOtro');
-  $('dia-titulo').textContent = t('diaTitulo');
   $('lbl-fecha-regla').textContent = t('qFecha');
   $('exc-texto').textContent = t('excTexto');
   $('exc-falto').textContent = t('excFalto');
@@ -295,7 +280,7 @@ function pintarModo(cont, name, valor) {
 
 function limpiarPantallas() {
   for (const id of ['proximos', 'cal-cuerpo', 'lista-inicios', 'q-perfil', 'aj-perfil', 'aj-modo', 't-collar']) $(id).replaceChildren();
-  for (const id of ['proximos-resumen', 'hoy-fecha', 't-estado', 't-dia', 't-detalle', 't-ventana', 't-motivo','hoy-aviso', 'mes-titulo', 'cal-caption', 'q-error', 'aj-error', 'dia-error', 'imp-error', 'exp-error', 'conf-error', 'cod-valor', 'cod-error', 'olv-error']) $(id).textContent = '';
+  for (const id of ['proximos-resumen', 'hoy-fecha', 't-estado', 't-dia', 't-detalle', 't-ventana', 't-motivo','hoy-aviso', 'mes-titulo', 'cal-caption', 'cor-texto', 'conf-texto', 'conf-titulo', 'q-error', 'aj-error', 'dia-error', 'imp-error', 'exp-error', 'conf-error', 'cod-valor', 'cod-error', 'olv-error']) $(id).textContent = '';
   limpiarInvalidos();
   $('tarjeta').className = 'tarjeta';
   $('hoy-aviso').hidden = true;
@@ -305,17 +290,24 @@ function limpiarPantallas() {
 }
 
 // ---- Acciones ----
-// Devuelve { error } o { pregunta: null | { falto } }; quien llama abre la pregunta cuando su diálogo ya cerró.
-async function registrarInicio(iso) {
+// Devuelve { error } o { cercano } o { pregunta: null | { falto } }; quien llama abre la pregunta cuando su diálogo ya cerró.
+// La lógica de qué se anota vive en ciclo.anotar; aquí se aplica sobre los datos del disco al guardar.
+async function registrarInicio(iso, { reemplaza, nueva } = {}) {
   const { datos, hoy } = state;
-  if (!almacen.fechaReal(iso) || iso > hoy) return { error: 'Elige una fecha que no sea futura.' };
-  if (datos.inicios.includes(iso)) return { error: 'Ya anotaste ese día.' };
-  if (datos.inicios.length >= almacen.MAX_INICIOS) return { error: 'Hay demasiados registros. Borra los más antiguos.' };
-  const inicios = [...datos.inicios, iso].sort();
-  if (!(await persistir({ ...datos, inicios }))) return { error: 'No se pudo guardar. Intenta de nuevo.' };
+  const opc = { reemplaza, max: almacen.MAX_INICIOS };
+  const r = ciclo.anotar(datos.inicios, iso, hoy, { ...opc, nueva });
+  if (!r.inicios) return r; // { error } o { cercano }: no se guarda
+  // En el disco ya no se pregunta por la cercanía (se decidió arriba), pero sí se revisa repetida y tope.
+  let rechazo = null;
+  const guardado = await persistir((d) => {
+    const x = ciclo.anotar(d.inicios, iso, hoy, { ...opc, nueva: true });
+    if (!x.inicios) { rechazo = x.error; throw { rechazo }; }
+    return { ...d, inicios: x.inicios };
+  });
+  if (!guardado) return { error: rechazo || 'No se pudo guardar. Intenta de nuevo.' };
   renderTodo();
   const pregunta = ciclo.preguntaPendiente(state.datos, hoy, iso);
-  let texto = `Anotado: la regla empezó el ${fmtLarga(iso)}.`;
+  let texto = `${reemplaza ? 'Fecha cambiada' : 'Anotado'}: la regla empezó el ${fmtLarga(iso)}.`;
   if (!pregunta && ciclo.cicloFuera(state.datos, hoy, iso)?.falto) texto += ' ' + t('excFalto');
   texto += ` Hoy: ${TEXTO_ESTADO[ciclo.estadoDia(state.datos, state.hoy, state.hoy).tipo]}.`;
   if (ciclo.evaluar(state.datos, state.hoy).aviso === 'un-ciclo-fuera') texto += ' ' + t('avisoCiclo');
@@ -323,31 +315,61 @@ async function registrarInicio(iso) {
   return { pregunta: pregunta && { ...pregunta, iso } };
 }
 
+// Pregunta si es la misma regla mal anotada; devuelve 'cambiar', 'nueva' o '' (cancelar o Escape).
+function preguntarCorregir(vieja, iso) {
+  const d = $('dlg-corregir');
+  $('cor-titulo').textContent = t('corregirTitulo');
+  $('cor-texto').textContent = t('corregirTexto')(fmtLarga(vieja), fmtLarga(iso), Math.abs(ciclo.diasEntre(vieja, iso)));
+  return new Promise((res) => {
+    const fin = () => { d.removeEventListener('close', fin); res(d.returnValue); };
+    d.addEventListener('close', fin);
+    d.returnValue = '';
+    d.showModal();
+    $('cor-titulo').focus();
+  });
+}
+
+// El foco vuelve a quien abrió el diálogo; si ya no está en la página (se repintó la lista), al título de la lista.
+const volverFoco = (origen) => (origen?.isConnected ? origen : $('h-inicios')).focus();
+
+// Sigue tras registrarInicio: resuelve la duda de la fecha cercana y abre la pregunta de parto si toca.
+async function terminarRegistro(r, iso, origen) {
+  if (r.cercano) {
+    const vieja = r.cercano;
+    const opcion = await preguntarCorregir(vieja, iso);
+    if (!state.datos) return;
+    if (!opcion) { volverFoco(origen); return; }
+    r = await registrarInicio(iso, opcion === 'cambiar' ? { reemplaza: vieja } : { nueva: true });
+    if (!state.datos) return;
+    if (r.error) { msg(r.error); volverFoco(origen); return; }
+  }
+  if (r.pregunta && state.datos) preguntarExcluido(r.pregunta, origen);
+  else volverFoco(origen);
+}
+
 // Pregunta si hubo parto, lactancia o anticonceptivo hormonal; al cerrar el foco vuelve a `origen`.
-// Solo Sí/No (y Escape, que cuenta como No) guardan `revisado`; el cierre por bloqueo deja la pregunta pendiente.
+// Solo se cierra con Sí o No (Escape y Atrás no cierran: cancel se anula). El cierre por bloqueo deja la pregunta pendiente.
 function preguntarExcluido({ falto, iso }, origen) {
   const d = $('dlg-excluido');
   $('exc-falto').hidden = !falto;
-  const escape = () => { d.returnValue = 'no'; };
   const fin = async () => {
     d.removeEventListener('close', fin);
-    d.removeEventListener('cancel', escape);
     const r = d.returnValue;
     if ((r === 'si' || r === 'no') && state.datos) {
-      const perfil = { ...state.datos.perfil, revisado: iso, ...(r === 'si' && { excluido: true }) };
-      if (await persistir({ ...state.datos, perfil }) && r === 'si') {
+      const guardado = await persistir((datos) => ({ ...datos, perfil: { ...datos.perfil, revisado: iso, ...(r === 'si' && { excluido: true }) } }));
+      if (guardado && r === 'si') {
         renderTodo();
         msg(`Respuesta guardada. Hoy: ${TEXTO_ESTADO[ciclo.estadoDia(state.datos, state.hoy, state.hoy).tipo]}.`);
       }
     }
-    if (state.datos) origen.focus();
+    if (state.datos) volverFoco(origen);
   };
   d.addEventListener('close', fin);
-  d.addEventListener('cancel', escape);
   d.returnValue = '';
   d.showModal();
   $('exc-titulo').focus();
 }
+$('dlg-excluido').addEventListener('cancel', (e) => e.preventDefault());
 
 async function borrarInicio(iso) {
   const ok = await confirmar({
@@ -356,7 +378,7 @@ async function borrarInicio(iso) {
     ok: 'Borrar',
   });
   if (!ok) return;
-  if (await persistir({ ...state.datos, inicios: state.datos.inicios.filter((f) => f !== iso) })) {
+  if (await persistir((d) => ({ ...d, inicios: d.inicios.filter((f) => f !== iso) }))) {
     renderTodo();
     msg('Inicio borrado.');
     $('h-inicios').focus();
@@ -449,7 +471,7 @@ function bloquear() {
   iniciarCuenta();
 }
 
-function entrar() {
+function entrar(pantalla = 'hoy') {
   state.hoy = ciclo.hoyISO();
   state.mes = state.hoy.slice(0, 7);
   if (!state.datos.inicios.length) {
@@ -459,9 +481,9 @@ function entrar() {
     mostrar('preguntas');
   } else {
     renderTodo();
-    mostrar('hoy');
+    mostrar(pantalla);
     const pregunta = ciclo.preguntaPendiente(state.datos, state.hoy);
-    if (pregunta) preguntarExcluido({ ...pregunta, iso: ciclo.evaluar(state.datos, state.hoy).ultimoInicio }, $('btn-hoy'));
+    if (pregunta) preguntarExcluido({ ...pregunta, iso: ciclo.evaluar(state.datos, state.hoy).ultimoInicio }, pantalla === 'hoy' ? $('btn-hoy') : $('btn-importar'));
   }
 }
 
@@ -482,16 +504,20 @@ $('form-pin').addEventListener('submit', async (e) => {
   err.textContent = '';
   if (!RE_PIN.test(a)) { fallo($('pin1'), err, 'El PIN debe tener solo números, de 6 a 8 dígitos.'); return; }
   if (a !== $('pin2').value) { fallo($('pin2'), err, 'Los dos PIN no coinciden.'); return; }
-  const vacio = { v: 1, inicios: [], perfil: { ciclosEnRango: 'nose', excluido: false, modo: state.modo ?? 'mujer' } };
-  try { await almacen.crear(a, vacio); } catch (ex) {
+  const nuevos = vacio(state.modo ?? 'mujer');
+  const boton = e.submitter ?? $('form-pin').querySelector('[type=submit]');
+  boton.disabled = true; // un segundo toque no debe crear dos veces
+  try { await almacen.crear(a, nuevos); } catch (ex) {
     $('pin1').value = ''; $('pin2').value = '';
     if (ex && ex.message === 'Ya hay datos') { mostrar('bloqueo'); iniciarCuenta(); return; }
     err.textContent = 'No se pudo guardar en este navegador.';
     return;
+  } finally {
+    boton.disabled = false;
   }
   $('pin1').value = ''; $('pin2').value = '';
   try { navigator.storage?.persist?.()?.catch(() => {}); } catch { /* sin almacenamiento persistente: no pasa nada */ }
-  state.datos = vacio;
+  state.datos = nuevos;
   mostrarCodigo(entrar);
 });
 
@@ -520,7 +546,8 @@ $('form-preguntas').addEventListener('submit', async (e) => {
   if (!almacen.fechaReal(f) || f > state.hoy) { fallo($('fecha-regla'), err, t('qFechaError')); return; }
   if (!perfil) { fallo(primerSinResponder($('q-perfil'), 'q'), err, 'Responde las dos preguntas.'); return; }
   err.textContent = '';
-  if (await persistir({ ...state.datos, inicios: [f], perfil: { ...perfil, modo: modoActual() } })) { renderTodo(); mostrar('hoy'); }
+  const modo = modoActual();
+  if (await persistir((d) => ({ ...d, inicios: [f], perfil: { ...perfil, modo } }))) { renderTodo(); mostrar('hoy'); }
 });
 
 $('form-bloqueo').addEventListener('submit', async (e) => {
@@ -598,27 +625,38 @@ $('btn-hoy').addEventListener('click', async () => {
   const r = await registrarInicio(state.hoy);
   if (!state.datos) return;
   if (r.error) msg(r.error);
-  else if (r.pregunta) preguntarExcluido(r.pregunta, $('btn-hoy'));
+  else await terminarRegistro(r, state.hoy, $('btn-hoy'));
 });
 
-$('btn-otro').addEventListener('click', () => {
+// `cambiar`: fecha que se corrige desde la lista de inicios (sin la pregunta de cercanía).
+let cambiando = null;
+let origenDia = null;
+function abrirDia(cambiar, origen) {
   refrescarDia();
+  cambiando = cambiar;
+  origenDia = origen;
+  $('dia-titulo').textContent = t(cambiar ? 'cambiarTitulo' : 'diaTitulo');
   $('dia-fecha').max = state.hoy;
-  $('dia-fecha').value = '';
+  $('dia-fecha').value = cambiar || '';
   $('dia-error').textContent = '';
   limpiarInvalidos();
   $('dlg-dia').showModal();
-});
+}
+$('btn-otro').addEventListener('click', () => abrirDia(null, $('btn-otro')));
 $('dia-cancelar').addEventListener('click', () => $('dlg-dia').close(''));
 $('dia-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   refrescarDia();
-  const r = await registrarInicio($('dia-fecha').value);
+  const iso = $('dia-fecha').value;
+  const r = await registrarInicio(iso, cambiando ? { reemplaza: cambiando } : {});
   if (r.error) { if (state.datos) fallo($('dia-fecha'), $('dia-error'), r.error); return; }
   $('dlg-dia').close('ok');
-  if (r.pregunta && state.datos) preguntarExcluido(r.pregunta, $('btn-otro'));
+  if (state.datos) await terminarRegistro(r, iso, origenDia);
 });
 
+$('cor-cambiar').addEventListener('click', () => $('dlg-corregir').close('cambiar'));
+$('cor-nueva').addEventListener('click', () => $('dlg-corregir').close('nueva'));
+$('cor-cancelar').addEventListener('click', () => $('dlg-corregir').close(''));
 $('exc-si').addEventListener('click', () => $('dlg-excluido').close('si'));
 $('exc-no').addEventListener('click', () => $('dlg-excluido').close('no'));
 
@@ -639,14 +677,14 @@ $('form-ajustes').addEventListener('submit', async (e) => {
   const perfil = leerPerfil($('aj-perfil'), 'aj');
   err.textContent = '';
   if (!perfil) { fallo(primerSinResponder($('aj-perfil'), 'aj'), err, 'Responde las dos preguntas.'); return; }
-  if (await persistir({ ...state.datos, perfil: { ...perfil, modo: modoActual(), revisado: state.datos.perfil.revisado } })) { renderTodo(); msg('Respuestas guardadas.'); }
+  if (await persistir((d) => ({ ...d, perfil: { ...perfil, modo: d.perfil.modo, revisado: d.perfil.revisado } }))) { renderTodo(); msg('Respuestas guardadas.'); }
 });
 
 $('form-modo').addEventListener('submit', async (e) => {
   e.preventDefault();
   const modo = $('aj-modo').querySelector('input:checked')?.value;
   if (!modo) return;
-  if (await persistir({ ...state.datos, perfil: { ...state.datos.perfil, modo } })) { renderTodo(); msg('Modo guardado. Tus datos siguen igual.'); }
+  if (await persistir((d) => ({ ...d, perfil: { ...d.perfil, modo } }))) { renderTodo(); msg('Modo guardado. Tus datos siguen igual.'); }
 });
 
 // Borra los inicios y el perfil de la pareja actual y vuelve a las preguntas; el PIN y el código de recuperación no se tocan.
@@ -658,7 +696,7 @@ $('btn-pareja').addEventListener('click', async () => {
     escribir: 'BORRAR',
   });
   if (!ok || !state.datos) return;
-  if (!(await persistir({ v: 1, inicios: [], perfil: { ciclosEnRango: 'nose', excluido: false, modo: 'hombre' } }))) return;
+  if (!(await persistir(() => vacio('hombre')))) return;
   $('fecha-regla').value = '';
   entrar();
   msgVisible('Listo. Anota los datos de la nueva pareja.');
@@ -692,7 +730,7 @@ $('exp-form').addEventListener('submit', async (e) => {
   const err = $('exp-error');
   const f1 = $('exp-frase1').value;
   err.textContent = '';
-  if (!almacen.validarFrase(f1)) { fallo($('exp-frase1'), err, 'La frase debe tener entre 10 y 200 caracteres.'); return; }
+  if (!almacen.validarFrase(f1)) { fallo($('exp-frase1'), err, 'La frase debe tener entre 12 y 200 caracteres.'); return; }
   if (f1 !== $('exp-frase2').value) { fallo($('exp-frase2'), err, 'Las dos frases no coinciden.'); return; }
   let blob;
   try { blob = await almacen.exportarBlob(state.datos, f1); } catch { fallo($('exp-frase1'), err, 'No se pudo exportar la copia.'); return; }
@@ -705,7 +743,9 @@ $('exp-form').addEventListener('submit', async (e) => {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
   $('dlg-exportar').close('ok');
-  msgVisible('Copia exportada. Se abre con la frase que escribiste: no se puede recuperar si la olvidas.');
+  // El aviso de frase débil no bloquea: la copia ya se exportó.
+  const aviso = almacen.avisoFrase(f1);
+  msgVisible('Copia exportada. Se abre con la frase que escribiste: no se puede recuperar si la olvidas.' + (aviso ? ' ' + aviso : ''));
 });
 
 $('btn-importar').addEventListener('click', () => {
@@ -732,16 +772,17 @@ $('imp-form').addEventListener('submit', async (e) => {
   try {
     datos = await almacen.importar(file, frase);
   } catch (ex) {
+    if (!state.datos) return; // se bloqueó mientras importaba
     const m = ex && ex.message;
     if (m === almacen.ERR_FRASE) fallo($('imp-frase'), err, 'Frase incorrecta.');
     else if (m === almacen.ERR_ARCHIVO) fallo($('imp-archivo'), err, 'Archivo no válido.');
     else fallo($('imp-archivo'), err, 'No se pudo importar.');
     return;
   }
+  if (!state.datos) return; // se bloqueó mientras importaba: no se entra sin PIN
   state.datos = datos;
   limpiarPantallas(); // cierra el diálogo y vacía lo que había en pantalla
-  entrar();
-  if (datos.inicios.length) mostrar('ajustes'); // sin inicios, entrar ya llevó a las preguntas
+  entrar('ajustes'); // sin inicios, entrar lleva a las preguntas
   msgVisible('Copia importada. Tu PIN sigue igual.');
 });
 
@@ -796,10 +837,20 @@ document.addEventListener('visibilitychange', () => {
   else refrescarDia();
 });
 setInterval(() => { if (!document.hidden) refrescarDia(); }, 60000);
+// Además del intervalo (que se frena en segundo plano), un aviso justo después de la próxima medianoche local.
+let medianoche = null;
+function programarMedianoche() {
+  clearTimeout(medianoche);
+  const ahora = new Date();
+  const sig = new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate() + 1, 0, 0, 1);
+  medianoche = setTimeout(() => { refrescarDia(); programarMedianoche(); }, sig - ahora);
+}
 
 // ---- Inicio ----
 async function iniciar() {
-  $('b-collar').append(collar(null, true, { ini: 11, fin: 17 }, { hastaIni: 8, desde: 19 }));
+  const hoy = ciclo.hoyISO(), sinDatos = vacio('mujer');
+  $('b-collar').append(collar(null, true, ciclo.ventana(sinDatos, hoy), ciclo.diasMuyBajo(sinDatos, hoy)));
+  programarMedianoche();
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
   }
